@@ -4,7 +4,7 @@
 For one Android system image this script:
 
 1. creates a private test CA and a gateway certificate for 10.0.2.2,
-2. builds a debug APK that trusts only that CA (in a scratch copy),
+2. builds a debug APK with that CA in a scratch copy, or verifies a supplied release APK,
 3. runs the gateway image in Docker with a fresh encrypted database,
 4. creates and boots a throwaway AVD, installs the APK and pairs it via
    the handsetbridge://pair deep link,
@@ -21,14 +21,21 @@ No physical device is touched; every adb call names the emulator serial.
 Requirements: Docker, JDK 17, Android SDK (emulator, platform-tools,
 cmdline-tools) with the system image installed, openssl, and a gateway image
 (docker build --target runtime -t handsetbridge-gateway:local gateway).
+
+For the unmodified signed APK use --release-apk with --release-origin behind
+your own trusted reverse proxy, or --reject-private-ca for the local negative
+test only. See docs/RELEASING.md. Neither mode installs a CA on the emulator.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import ssl
 import subprocess
@@ -39,7 +46,9 @@ import urllib.error
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "io.github.mrahmadt.handsetbridge"
@@ -160,6 +169,7 @@ class Gateway:
         self.work = work
         self.port = port
         self.name = name
+        self.container_id = ""
         self.api_key = ""
         self.context: ssl.SSLContext | None = None
 
@@ -182,19 +192,22 @@ class Gateway:
                        "--client-name", "emulator-e2e", "--grants", "metadata,bodies,send", "--expires-in", "24h")
         self.api_key = re.search(r"API key \(shown once\): (\S+)", out).group(1)
 
-    def pairing_link(self) -> str:
+    def pairing_link(self, origin: str | None) -> str:
         out = self.cli("create-pairing-code", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key",
-                       "--origin", f"https://10.0.2.2:{self.port}")
+                       "--origin", origin or f"https://10.0.2.2:{self.port}")
         return re.search(r"Pairing link: (\S+)", out).group(1)
 
     def start(self) -> None:
-        run(["docker", "rm", "-f", self.name], check=False)
-        run(["docker", "run", "-d", "--name", self.name, "--read-only",
-             "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m", "--cap-drop", "ALL",
-             "--security-opt", "no-new-privileges:true", "--init",
-             "-p", f"127.0.0.1:{self.port}:8443", *self.volumes(), self.image,
-             "serve", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key",
-             "--tls-cert", "/tls/fullchain.pem", "--tls-key", "/tls/tls.key", "--listen", "0.0.0.0:8443"])
+        # Keep the ID even when Docker cannot bind the port at start.
+        self.container_id = run([
+            "docker", "create", "--name", self.name, "--read-only",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true", "--init",
+            "-p", f"127.0.0.1:{self.port}:8443", *self.volumes(), self.image,
+            "serve", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key",
+            "--tls-cert", "/tls/fullchain.pem", "--tls-key", "/tls/tls.key", "--listen", "0.0.0.0:8443",
+        ]).splitlines()[-1]
+        run(["docker", "start", self.container_id])
         wait_for("gateway health", self.health, 60, 1)
 
     def health(self) -> bool:
@@ -203,14 +216,15 @@ class Gateway:
             return response.status == 200
 
     def restart(self) -> None:
-        run(["docker", "restart", "-t", "10", self.name])
+        run(["docker", "restart", "-t", "10", self.container_id])
         wait_for("gateway health after restart", self.health, 60, 1)
 
     def logs(self) -> str:
-        return run(["docker", "logs", self.name], check=False)
+        return run(["docker", "logs", self.container_id])
 
     def stop(self) -> None:
-        run(["docker", "rm", "-f", self.name], check=False)
+        if self.container_id:
+            run(["docker", "rm", "-f", self.container_id])
 
     def api(self, operation: str, body: dict) -> dict:
         request = urllib.request.Request(
@@ -246,12 +260,16 @@ class Harness:
     def __init__(self, args: argparse.Namespace):
         self.args = args
         self.sdk = Sdk(Path(args.sdk))
-        self.work = Path(args.work).resolve() if args.work else Path(tempfile.mkdtemp(prefix="hb-e2e-"))
-        self.work.mkdir(parents=True, exist_ok=True)
+        if args.work:
+            Path(args.work).mkdir(parents=True, exist_ok=True)
+        self.work = Path(tempfile.mkdtemp(prefix="hb-e2e-", dir=args.work)).resolve()
         level = re.search(r"android-([0-9.]+)", args.image).group(1).replace(".", "_")
-        self.avd = args.avd or f"hb-e2e-api{level}"
+        suffix = uuid.uuid4().hex[:12]
+        self.avd = args.avd or f"hb-e2e-api{level}-{suffix}"
+        self.created_avd = False
+        self.apk_hash = ""
         self.device = Device(self.sdk, args.emulator_port)
-        self.gateway = Gateway(args.gateway_image, self.work, args.gateway_port, f"hb-e2e-gw-{args.emulator_port}")
+        self.gateway = Gateway(args.gateway_image, self.work, args.gateway_port, f"hb-e2e-gw-{suffix}")
         self.emulator_process: subprocess.Popen | None = None
         self.results: list[dict] = []
         self.ids: dict[str, str] = {}
@@ -259,11 +277,23 @@ class Harness:
 
     # ---- setup -------------------------------------------------------------------------------
     def make_tls(self) -> None:
+        if self.args.apk:
+            (self.work / "ca").mkdir(mode=0o700)
+            for name in ("ca.pem", "ca.key"):
+                shutil.copy2(Path(self.args.work) / "ca" / name, self.work / "ca" / name)
         env = dict(os.environ, HB_DEV_CA_DIR=str(self.work / "ca"), HB_TLS_DIR=str(self.work / "tls"),
                    HB_APP_CA_OUT=str(self.work / "app-ca.crt"))
         run(["sh", str(ROOT / "scripts" / "make-dev-tls.sh"), "10.0.2.2"], env=env)
 
     def build_apk(self) -> Path:
+        if self.args.release_apk:
+            apk = self.work / "candidate.apk"
+            shutil.copyfile(self.args.release_apk, apk)
+            run([str(ROOT / "scripts/release/verify-apk.sh"), str(apk), self.args.version],
+                env=dict(self.env, ANDROID_HOME=str(self.sdk.root)))
+            self.apk_hash = hashlib.sha256(apk.read_bytes()).hexdigest()
+            log(f"verified signed APK SHA-256 {self.apk_hash}")
+            return apk
         if self.args.apk:
             return Path(self.args.apk)
         src = self.work / "android-app"
@@ -277,15 +307,18 @@ class Harness:
         ca_target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(self.work / "app-ca.crt", ca_target)
         (src / "local.properties").write_text(f"sdk.dir={self.sdk.root}\n")
-        log("building debug APK in a scratch copy that trusts only the test CA")
+        log("building debug APK in a scratch copy with the test CA")
         run(["./gradlew", "-q", "--console=plain", ":app:assembleDebug"], cwd=src, env=self.env, timeout=1800)
         return src / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
 
     def create_avd(self) -> None:
+        if self.device.serial in run([self.sdk.adb, "devices"]).split():
+            raise Failure(f"{self.device.serial} is already in use")
         log(f"creating AVD {self.avd} from {self.args.image}")
         subprocess.run([self.sdk.avdmanager, "create", "avd", "-n", self.avd, "-k", self.args.image,
-                        "-d", self.args.device_profile, "--force"], input="no\n", text=True, check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        "-d", self.args.device_profile], input="no\n", text=True, check=True,
+                       stdout=subprocess.DEVNULL)
+        self.created_avd = True
         # Device profiles reserve up to 10 GB of userdata, and the emulator refuses to start
         # without about 12 GB free. The tests need far less.
         avd_home = Path(os.environ.get("ANDROID_AVD_HOME") or Path.home() / ".android" / "avd")
@@ -308,26 +341,57 @@ class Harness:
         if self.emulator_process.poll() is not None:
             tail = (self.work / "emulator.log").read_text(errors="replace").strip().splitlines()[-3:]
             raise Fatal(f"emulator exited with {self.emulator_process.returncode}: " + " | ".join(tail))
-        return self.device.booted()
+        if not self.device.booted():
+            return False
+        if self.device.adb("emu", "avd", "name").splitlines()[0] != self.avd:
+            raise Fatal("unexpected emulator on the chosen port")
+        return True
 
     def install_and_pair(self, apk: Path) -> str:
         d = self.device
         d.adb("install", "-r", str(apk), timeout=300)
+        if self.args.release_apk:
+            installed = d.shell(f"pm path {PACKAGE}").strip().removeprefix("package:")
+            if d.shell(f"sha256sum {shlex.quote(installed)}").split()[0] != self.apk_hash:
+                raise Failure("installed APK does not match the verified release")
         grants = PERMISSIONS + (["android.permission.POST_NOTIFICATIONS"] if d.sdk_int() >= 33 else [])
         for permission in grants:
             d.shell(f"pm grant {PACKAGE} {permission}")
         d.shell(f"dumpsys deviceidle whitelist +{PACKAGE}", check=False)
-        link = self.gateway.pairing_link()
-        d.shell(f"am start -W -a android.intent.action.VIEW -d '{link}' {PACKAGE}")
+        link = self.gateway.pairing_link(self.args.release_origin)
+        # Don't put one-time codes in host process arguments, command errors or test reports.
+        launch = subprocess.run([self.sdk.adb, "-s", d.serial, "shell", "sh"], text=True, timeout=120,
+                                input=f"am start -W -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}\n",
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if launch.returncode:
+            raise Failure("could not open pairing link")
         d.tap_text("Pair phone", timeout=90)
         lnp = ""
         if d.sdk_int() >= 37:
-            # Android 17 asks for local network access because the test gateway is at 10.0.2.2.
-            d.tap_text("Allow", timeout=60, scroll=False)
-            dump = d.shell(f"dumpsys package {PACKAGE}")
-            if "android.permission.ACCESS_LOCAL_NETWORK: granted=true" not in dump:
-                raise Failure("local network permission was not granted")
-            lnp = "; local network permission requested and granted"
+            # A DNS origin can also resolve to a LAN address on the emulator.
+            def pairing_state():
+                if self.gateway.online():
+                    return "online"
+                if any(n.get("text") == "Allow" and n.get("package") in (
+                        "com.android.permissioncontroller", "com.google.android.permissioncontroller")
+                       for n in d.ui_nodes()):
+                    return "permission"
+                return None
+
+            if wait_for("local network permission prompt or connection", pairing_state, 120) == "permission":
+                d.tap_text("Allow", timeout=60, scroll=False)
+                dump = d.shell(f"dumpsys package {PACKAGE}")
+                if "android.permission.ACCESS_LOCAL_NETWORK: granted=true" not in dump:
+                    raise Failure("local network permission was not granted")
+                lnp = "; local network permission requested and granted"
+        if self.args.reject_private_ca:
+            wait_for("pairing failure in the app", lambda: any(
+                "The connection failed" in n.get("text", "") for n in d.ui_nodes()), 45)
+            if self.gateway.device() or not re.search(
+                    r"TLS handshake error.*(?:unknown certificate|bad certificate|unknown ca|certificate unknown)",
+                    self.gateway.logs(), re.IGNORECASE):
+                raise Failure("could not confirm certificate rejection with zero registrations")
+            return "installed hash matches; TLS rejected and no registration (negative test only)"
         wait_for("device online after pairing", self.gateway.online, 120)
         self.ids["device_id"] = self.gateway.device()["device_id"]
         sims = wait_for("SIM inventory", lambda: self.gateway.device()["sims"], 120)
@@ -367,7 +431,9 @@ class Harness:
         return "switch + cost confirmation dialog"
 
     def check_history(self, history_text: str) -> str:
-        wait_for("pre-pairing SMS synced", lambda: self.gateway.find(history_text, "incoming"), 180)
+        matches = wait_for("pre-pairing SMS synced", lambda: self.gateway.find(history_text, "incoming"), 180)
+        if len(matches) != 1 or matches[0]["device_id"] != self.ids["device_id"]:
+            raise Failure("pre-pairing SMS does not identify exactly one test device")
         return "SMS received before pairing was uploaded"
 
     def check_inbound(self) -> str:
@@ -479,34 +545,63 @@ class Harness:
         src = self.work / "android-app"
         if not src.is_dir():
             raise Failure("instrumented tests need the scratch Android build (omit --apk)")
+        transports = run([self.sdk.adb, "devices"]).strip().splitlines()[1:]
+        if [line.split()[0] for line in transports if line.strip()] != [self.device.serial]:
+            raise Failure("instrumented tests require the test emulator to be the only attached device")
         env = dict(self.env, ANDROID_SERIAL=self.device.serial)
         run(["./gradlew", "-q", "--console=plain", ":app:connectedDebugAndroidTest"], cwd=src, env=env, timeout=1800)
         return "connectedDebugAndroidTest passed"
 
     # ---- orchestration -----------------------------------------------------------------------
+    def proxy_ready(self) -> bool:
+        origin = urlsplit(self.args.release_origin)
+        connection = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=5)
+        try:
+            connection.request("GET", "/healthz")
+            with connection.getresponse() as response:
+                return response.status == 200 and json.load(response)["status"] == "ok"
+        finally:
+            connection.close()
+
     def execute(self) -> int:
         log(f"work directory {self.work}")
         info: dict = {}
         try:
+            if self.args.release_apk:
+                apk = self.build_apk()
+                info.update(apk_sha256=self.apk_hash, version=self.args.version,
+                            tls_mode="private-ca-rejection" if self.args.reject_private_ca else "system-trust")
+                if run(["docker", "run", "--rm", "--network", "none", self.args.gateway_image, "version"]).strip() != (
+                        f"handsetbridge-gateway {self.args.version}"):
+                    raise Failure("gateway image version does not match expected release")
             self.make_tls()
-            apk = self.build_apk()
+            if not self.args.release_apk:
+                apk = self.build_apk()
             self.gateway.initialize()
             self.gateway.start()
+            if self.args.release_origin:
+                log(f"Waiting for your trusted proxy to forward to https://127.0.0.1:{self.args.gateway_port} "
+                    f"(upstream CA {self.work / 'ca/ca.pem'}, server name localhost)")
+                wait_for("public HTTPS proxy", self.proxy_ready, 300, 5)
             self.create_avd()
             self.start_emulator()
-            info = {"release": self.device.release(), "sdk_int": self.device.sdk_int()}
+            info.update(release=self.device.release(), sdk_int=self.device.sdk_int())
             history = self.nonce("history")
             self.device.inject_sms("5551230003", f"History {history}")
             time.sleep(3)
-            if self.check("install, grant and pair via deep link", lambda: self.install_and_pair(apk)):
-                self.check("history sync", lambda: self.check_history(history))
+            label = "reject untrusted TLS" if self.args.reject_private_ca else "install, grant and pair via deep link"
+            if self.check(label, lambda: self.install_and_pair(apk)) and not self.args.reject_private_ca:
+                if not self.check("history sync", lambda: self.check_history(history)):
+                    raise Failure("refusing sends without a confirmed emulator binding")
                 self.check("inbound SMS", self.check_inbound)
-                if self.check("enable remote sending in app", self.enable_sending):
-                    self.check("send SMS (single part)", self.check_send)
-                    self.check("send SMS (multipart, 400 chars)", lambda: self.check_send(400))
-                    self.check("idempotent retry sends once", self.check_idempotency)
+                if not self.check("enable remote sending in app", self.enable_sending):
+                    raise Failure("remote sending was not enabled on the test phone")
+                self.check("send SMS (single part)", self.check_send)
+                self.check("send SMS (multipart, 400 chars)", lambda: self.check_send(400))
+                self.check("idempotent retry sends once", self.check_idempotency)
                 self.check("gateway restart recovery", self.check_gateway_restart)
-                self.check("app process kill -9 recovery", self.check_process_kill)
+                if not self.args.release_apk:
+                    self.check("app process kill -9 recovery", self.check_process_kill)
                 self.check("network loss: offline inbound + queued send", self.check_network_loss)
                 self.check("reboot recovery (BootReceiver)", self.check_reboot)
             if self.args.instrumented:
@@ -515,9 +610,6 @@ class Harness:
             self.results.append({"check": "harness", "ok": False, "seconds": 0, "detail": str(error)[:1500]})
             log(f"HARNESS ERROR: {error}")
         finally:
-            (self.work / "gateway.log").write_text(self.gateway.logs())
-            (self.work / "logcat.txt").write_text(self.device.shell("logcat -d -v time", check=False, timeout=60)
-                                                  if self.emulator_process else "")
             self.cleanup()
         summary = {"image": self.args.image, **info, "avd": self.avd,
                    "passed": sum(r["ok"] for r in self.results), "failed": sum(not r["ok"] for r in self.results),
@@ -531,18 +623,23 @@ class Harness:
         if self.args.keep:
             log("--keep: leaving the emulator, AVD and gateway running")
             return
-        if self.emulator_process:
-            run([self.sdk.adb, "-s", self.device.serial, "emu", "kill"], check=False, timeout=30)
-            try:
-                self.emulator_process.wait(60)
-            except subprocess.TimeoutExpired:
-                self.emulator_process.kill()
-        self.gateway.stop()
-        subprocess.run([self.sdk.avdmanager, "delete", "avd", "-n", self.avd],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for name in ("android-app", "ca", "secrets", "data", "tls", "app-ca.crt"):
-            path = self.work / name
-            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+        with ExitStack() as cleanup:
+            for name in ("android-app", "ca", "secrets", "data", "tls", "app-ca.crt", "candidate.apk"):
+                path = self.work / name
+                if path.is_dir():
+                    cleanup.callback(shutil.rmtree, path)
+                else:
+                    cleanup.callback(path.unlink, missing_ok=True)
+            if self.created_avd:
+                cleanup.callback(run, [self.sdk.avdmanager, "delete", "avd", "-n", self.avd])
+            cleanup.callback(self.gateway.stop)
+            if self.emulator_process:
+                self.emulator_process.terminate()
+                try:
+                    self.emulator_process.wait(60)
+                except subprocess.TimeoutExpired:
+                    self.emulator_process.kill()
+                    self.emulator_process.wait()
 
 
 def main() -> int:
@@ -556,15 +653,34 @@ def main() -> int:
     parser.add_argument("--gateway-port", type=int, default=28443)
     parser.add_argument("--emulator-port", type=int, default=5580)
     parser.add_argument("--device-profile", default="pixel_6")
-    parser.add_argument("--avd", help="name of the AVD to create (default hb-e2e-api<level>); deleted afterwards")
-    parser.add_argument("--apk", help="prebuilt debug APK that already trusts the CA in --work/ca")
-    parser.add_argument("--work", help="scratch directory (default: a new temporary directory)")
+    parser.add_argument("--avd", help="unused AVD name (default unique); deleted afterwards")
+    apks = parser.add_mutually_exclusive_group()
+    apks.add_argument("--apk", help="prebuilt debug APK that already trusts the CA in --work/ca")
+    apks.add_argument("--release-apk", help="signed release APK; requires --version and HB_RELEASE_CERT_SHA256")
+    parser.add_argument("--version", help="expected release versionName")
+    tls = parser.add_mutually_exclusive_group()
+    tls.add_argument("--release-origin", help="owner-operated HTTPS proxy to this disposable gateway")
+    tls.add_argument("--reject-private-ca", action="store_true", help="only test rejection of the private lab CA")
+    parser.add_argument("--work", help="parent directory for a new private scratch directory")
     parser.add_argument("--report", help="where to write the JSON report (default: <work>/report.json)")
     parser.add_argument("--boot-timeout", type=float, default=900)
     parser.add_argument("--data-partition", default="4G", help="AVD userdata size (default 4G)")
     parser.add_argument("--instrumented", action="store_true", help="also run connectedDebugAndroidTest")
     parser.add_argument("--keep", action="store_true", help="leave the emulator, AVD and gateway for debugging")
     args = parser.parse_args()
+    if args.release_apk:
+        if not (args.reject_private_ca or args.release_origin) or not args.version or not os.getenv("HB_RELEASE_CERT_SHA256"):
+            parser.error("release requires --version, HB_RELEASE_CERT_SHA256 and --release-origin or --reject-private-ca")
+        if args.keep or args.instrumented:
+            parser.error("release checks cannot use --keep or debug instrumentation")
+        if args.release_origin and not re.fullmatch(r"https://(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}(?::\d{1,5})?", args.release_origin):
+            parser.error("--release-origin must be an HTTPS DNS origin without credentials or a path")
+    elif args.release_origin or args.reject_private_ca or args.version:
+        parser.error("release options require --release-apk")
+    if args.apk and not args.work:
+        parser.error("--apk requires --work containing the existing ca/ca.pem and ca/ca.key")
+    if args.avd and not re.fullmatch(r"[a-zA-Z0-9_-]+", args.avd):
+        parser.error("invalid AVD name")
     for tool in ("docker", "openssl", "git"):
         if not shutil.which(tool):
             print(f"{tool} is required", file=sys.stderr)
