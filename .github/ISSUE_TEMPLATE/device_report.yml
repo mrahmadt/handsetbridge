@@ -1,0 +1,66 @@
+name: Device compatibility report
+description: Tell us how HandsetBridge works on your phone, whether it works or not.
+title: "[Device] <brand model>, Android <version>"
+labels: [device-compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports tell other people which phones work. Use synthetic test messages, and
+        **do not include phone numbers or message text**.
+  - type: input
+    id: model
+    attributes:
+      label: Phone brand and model
+      placeholder: Samsung Galaxy A54
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and skin
+      placeholder: Android 14, One UI 6.1
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: HandsetBridge app version
+      placeholder: 1.0.0-rc.1
+    validations:
+      required: true
+  - type: dropdown
+    id: sim
+    attributes:
+      label: SIM setup
+      options: [One physical SIM, One eSIM, Dual SIM (both active), Dual SIM (one active), No SIM]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install the app?
+      options: [Downloaded APK from GitHub Releases, adb install, Built from source]
+    validations:
+      required: true
+  - type: checkboxes
+    id: results
+    attributes:
+      label: What worked?
+      description: Tick each step that worked. Explain anything that failed below.
+      options:
+        - label: Installed without errors
+        - label: SMS permissions could be granted (without "restricted settings" problems)
+        - label: Paired by scanning the portal QR code
+        - label: History sync completed
+        - label: New incoming SMS appeared at the gateway within a few seconds
+        - label: Sending an SMS through the API or MCP worked
+        - label: A delivery report arrived ("delivered")
+        - label: Reconnected automatically after the phone rebooted
+        - label: Stayed connected for 24 hours with the screen off
+        - label: The correct SIM was used (dual SIM phones)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Details and problems
+      description: Battery or "app sleeping" settings you changed, error messages, anything surprising.

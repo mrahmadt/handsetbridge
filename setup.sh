@@ -20,7 +20,7 @@ case "${1:-}" in
   *) [ "$#" -eq 0 ] || fail "Usage: ./setup.sh [--domain sms.example.com]" ;;
 esac
 
-root=$(CDPATH= cd "$(dirname "$0")" && pwd)
+root=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 cd "$root/gateway"
 command -v docker >/dev/null || fail "Install Docker with Docker Compose first."
 docker info >/dev/null 2>&1 || fail "Start Docker and check your Docker permissions."

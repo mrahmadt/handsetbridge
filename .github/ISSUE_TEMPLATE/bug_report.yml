@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in the gateway, portal or Android app does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not paste real phone numbers, message text, API keys, pairing codes
+        or database keys.** Replace them with placeholders such as `+15555550100`.
+        Security problems go to a [private advisory](https://github.com/mrahmadt/handsetbridge/security/advisories/new).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Gateway, Owner portal, Android app, Installer (setup.sh), MCP / JSON API, Webhooks, Documentation]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HandsetBridge version
+      description: Android app version (Settings → Apps → HandsetBridge) and gateway image tag.
+      placeholder: 1.0.0-rc.1
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model and Android version
+      placeholder: Pixel 7, Android 15
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options: [setup.sh (local), setup.sh --domain, Manual Docker, Other]
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (redacted)
+      description: Gateway logs (`docker compose logs gateway`) or the Android error shown on screen. Remove secrets and personal data.
+      render: text
