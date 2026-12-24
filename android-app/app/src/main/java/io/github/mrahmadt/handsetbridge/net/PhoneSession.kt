@@ -1,5 +1,6 @@
 package io.github.mrahmadt.handsetbridge.net
 
+import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.protocol.AckSim
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
@@ -171,7 +172,7 @@ class PhoneSession(
         val rebound = sync.adoptSimBindings()
         val line = frame.whatsapp?.takeIf { it.key == FrameCodec.WHATSAPP_KEY && helloWhatsApp != null }
         executor.onSessionStart(frame.sims + listOfNotNull(line))
-        if (line != null) whatsapp?.onLineBound(line.simId)
+        if (BuildConfig.EXPERIMENTAL_WHATSAPP && line != null) whatsapp?.onLineBound(line.simId)
 
         ready = true
         scanNeeded = true
@@ -230,7 +231,9 @@ class PhoneSession(
     }
 
     private fun currentWhatsApp(): WhatsAppHello? =
-        if (whatsapp != null && policy.whatsAppEnabled()) WhatsAppHello(policy.allowWhatsAppSending()) else null
+        if (BuildConfig.EXPERIMENTAL_WHATSAPP && whatsapp != null && policy.whatsAppEnabled()) {
+            WhatsAppHello(policy.allowWhatsAppSending())
+        } else null
 
     private suspend fun driveSync(): Directive {
         pump()

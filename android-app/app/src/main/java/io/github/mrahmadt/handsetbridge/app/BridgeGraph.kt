@@ -32,6 +32,7 @@ import io.github.mrahmadt.handsetbridge.send.AndroidSmsSender
 import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.CommandLedger
 import io.github.mrahmadt.handsetbridge.send.FrameSink
+import io.github.mrahmadt.handsetbridge.send.WhatsAppTransport
 import io.github.mrahmadt.handsetbridge.sync.AndroidSimInventory
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.ProviderSmsSource
@@ -74,8 +75,10 @@ class BridgeGraph(private val context: Context) {
     val executor: CommandExecutor by lazy {
         CommandExecutor(store, ledger, AndroidSmsSender(context), sims, settings, permissions, clock, serverClock, whatsAppTransport)
     }
-    val whatsAppCapture by lazy { WhatsAppCapture(store, outbox) }
-    private val whatsAppTransport = AndroidWhatsAppTransport(context) { commandId, outcome ->
+    private val capture = if (BuildConfig.EXPERIMENTAL_WHATSAPP) lazy { WhatsAppCapture(store, outbox) } else null
+    val whatsAppCapture get() = checkNotNull(capture).value
+    private val whatsAppTransport = if (!BuildConfig.EXPERIMENTAL_WHATSAPP) WhatsAppTransport.NONE
+    else AndroidWhatsAppTransport(context) { commandId, outcome ->
         scope.launch {
             executor.onWhatsAppOutcome(commandId, outcome)
             signal(Tick.REPORTS_CHANGED)
@@ -182,7 +185,7 @@ class BridgeGraph(private val context: Context) {
             serverClock = serverClock,
             status = status,
             out = sink,
-            whatsapp = whatsAppCapture,
+            whatsapp = capture?.value,
         )
     }
 

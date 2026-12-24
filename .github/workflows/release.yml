@@ -9,6 +9,7 @@ name: Release
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   HB_RELEASE_KEYSTORE_BASE64  base64 of the release keystore (scripts/release/create-keystore.sh)
 #   HB_RELEASE_STORE_PASSWORD, HB_RELEASE_KEY_ALIAS, HB_RELEASE_KEY_PASSWORD
+# Required repository variable: HB_RELEASE_CERT_SHA256 (owner's signing certificate)
 
 on:
   push:
@@ -105,7 +106,7 @@ jobs:
 
   gateway-manifest:
     name: Gateway multi-arch manifest
-    needs: [check, gateway-image]
+    needs: [check, gateway-image, android-apk]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -189,10 +190,17 @@ jobs:
           HB_RELEASE_STORE_PASSWORD: ${{ secrets.HB_RELEASE_STORE_PASSWORD }}
           HB_RELEASE_KEY_ALIAS: ${{ secrets.HB_RELEASE_KEY_ALIAS }}
           HB_RELEASE_KEY_PASSWORD: ${{ secrets.HB_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+        run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Verify, rename and checksum
+        shell: bash
+        env:
+          HB_RELEASE_CERT_SHA256: ${{ vars.HB_RELEASE_CERT_SHA256 }}
         run: |
-          rm -f "$RUNNER_TEMP/release.jks"
+          set -euo pipefail
+          : "${HB_RELEASE_CERT_SHA256:?Set the owner certificate fingerprint in repository variables}"
           mkdir -p "$RUNNER_TEMP/dist"
           apk="$RUNNER_TEMP/dist/HandsetBridge-${{ needs.check.outputs.version }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"

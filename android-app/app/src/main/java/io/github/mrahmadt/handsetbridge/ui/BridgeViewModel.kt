@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.PairingCredentials
 import io.github.mrahmadt.handsetbridge.PairingException
 import io.github.mrahmadt.handsetbridge.PairingLink
@@ -264,9 +265,9 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             readPhoneState = permissions.canReadPhoneState(),
             notifications = permissions.canPostNotifications(),
             batteryExempt = permissions.ignoresBatteryOptimizations(),
-            whatsAppInstalled = permissions.whatsAppInstalled(),
-            notificationAccess = permissions.hasNotificationAccess(),
-            whatsAppAccessibility = permissions.hasWhatsAppAccessibility(),
+            whatsAppInstalled = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.whatsAppInstalled(),
+            notificationAccess = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.hasNotificationAccess(),
+            whatsAppAccessibility = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.hasWhatsAppAccessibility(),
             localNetwork = localNetworkAllowed(),
         )
         val progress = graph.sync.progress()

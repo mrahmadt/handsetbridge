@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.R
 import io.github.mrahmadt.handsetbridge.app.BridgeSettings
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
@@ -188,17 +189,19 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 onLimit = viewModel::setHourlyLimit,
             )
 
-            SectionHeader("WhatsApp")
-            WhatsAppSection(
-                state = state,
-                onToggle = { enable -> if (enable) confirmWhatsApp = true else viewModel.setWhatsAppEnabled(false) },
-                onToggleSending = { enable ->
-                    if (enable) confirmWhatsAppSending = true else viewModel.setAllowWhatsAppSending(false)
-                },
-                onLimit = viewModel::setWhatsAppHourlyLimit,
-                onNotificationAccess = { openNotificationAccess(context) },
-                onAccessibility = { openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-            )
+            if (BuildConfig.EXPERIMENTAL_WHATSAPP) {
+                SectionHeader("WhatsApp")
+                WhatsAppSection(
+                    state = state,
+                    onToggle = { enable -> if (enable) confirmWhatsApp = true else viewModel.setWhatsAppEnabled(false) },
+                    onToggleSending = { enable ->
+                        if (enable) confirmWhatsAppSending = true else viewModel.setAllowWhatsAppSending(false)
+                    },
+                    onLimit = viewModel::setWhatsAppHourlyLimit,
+                    onNotificationAccess = { openNotificationAccess(context) },
+                    onAccessibility = { openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+                )
+            }
 
             SectionHeader("Recent sends")
             RecentSends(state)
@@ -272,7 +275,7 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
         )
     }
 
-    if (confirmWhatsApp) {
+    if (BuildConfig.EXPERIMENTAL_WHATSAPP && confirmWhatsApp) {
         AlertDialog(
             onDismissRequest = { confirmWhatsApp = false },
             title = { Text("Sync WhatsApp messages?") },
@@ -295,7 +298,7 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
         )
     }
 
-    if (confirmWhatsAppSending) {
+    if (BuildConfig.EXPERIMENTAL_WHATSAPP && confirmWhatsAppSending) {
         AlertDialog(
             onDismissRequest = { confirmWhatsAppSending = false },
             title = { Text("Allow WhatsApp sending?") },

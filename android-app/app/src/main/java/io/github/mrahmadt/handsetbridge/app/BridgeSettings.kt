@@ -2,6 +2,7 @@ package io.github.mrahmadt.handsetbridge.app
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,8 +78,8 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy {
         allowRemoteSending = preferences.getBoolean(KEY_ALLOW_SENDING, false),
         hourlyLimit = preferences.getInt(KEY_HOURLY_LIMIT, DEFAULT_HOURLY_LIMIT).coerceIn(MIN_HOURLY_LIMIT, MAX_HOURLY_LIMIT),
         paused = preferences.getBoolean(KEY_PAUSED, false),
-        whatsAppEnabled = preferences.getBoolean(KEY_WA_ENABLED, false),
-        allowWhatsAppSending = preferences.getBoolean(KEY_WA_SENDING, false),
+        whatsAppEnabled = BuildConfig.EXPERIMENTAL_WHATSAPP && preferences.getBoolean(KEY_WA_ENABLED, false),
+        allowWhatsAppSending = BuildConfig.EXPERIMENTAL_WHATSAPP && preferences.getBoolean(KEY_WA_SENDING, false),
         whatsAppHourlyLimit = preferences.getInt(KEY_WA_LIMIT, DEFAULT_WHATSAPP_HOURLY_LIMIT)
             .coerceIn(MIN_HOURLY_LIMIT, MAX_WHATSAPP_HOURLY_LIMIT),
     )

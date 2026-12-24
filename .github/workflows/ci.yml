@@ -26,6 +26,9 @@ jobs:
       - name: Test (go test -race, go vet) against SQLCipher
         run: docker build --target test -t handsetbridge-gateway:test gateway
 
+      - name: Check the separate experimental build
+        run: docker run --rm --network none handsetbridge-gateway:test go test -race -tags 'libsqlite3 sqlite_omit_load_extension experimental_whatsapp' -count=1 ./...
+
       - name: Check for known Go vulnerabilities
         run: >
           docker run --rm handsetbridge-gateway:test
@@ -91,7 +94,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Test, lint and build
-        run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+
+      - name: Check release packaging with a disposable signer
+        shell: bash
+        run: |
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -f "$work/ci.p12" "$work/check.apk" "$work/check.apk.idsig"; rmdir "$work"' EXIT
+          export CI_STORE_PASSWORD
+          CI_STORE_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -keystore "$work/ci.p12" -storepass:env CI_STORE_PASSWORD \
+            -alias ci -keyalg RSA -validity 1 -dname "CN=Disposable CI"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" sign --ks "$work/ci.p12" --ks-pass env:CI_STORE_PASSWORD \
+            --out "$work/check.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          ../scripts/release/verify-apk.sh "$work/check.apk"
 
       - name: Upload reports
         if: failure()

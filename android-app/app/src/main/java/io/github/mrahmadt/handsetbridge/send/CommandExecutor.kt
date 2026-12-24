@@ -1,5 +1,6 @@
 package io.github.mrahmadt.handsetbridge.send
 
+import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.data.CommandPhase
 import io.github.mrahmadt.handsetbridge.data.CommandRow
@@ -194,7 +195,7 @@ class CommandExecutor(
             return
         }
 
-        if (row.simKey == FrameCodec.WHATSAPP_KEY) {
+        if (BuildConfig.EXPERIMENTAL_WHATSAPP && row.simKey == FrameCodec.WHATSAPP_KEY) {
             val committed = store.transaction { ledger.commitAttempt(this, commandId, clock.wallMs(), 1) }
             if (!committed) return
             try {
@@ -240,7 +241,9 @@ class CommandExecutor(
     private suspend fun checkBeforeAttempt(row: CommandRow, nowServerMs: Long): Rejection? {
         if (nowServerMs >= row.expiresAtMs) return Rejection(RejectReason.EXPIRED)
         if (row.recipient.isBlank() || row.text.isEmpty()) return Rejection(RejectReason.INVALID_REQUEST)
-        if (row.simKey == FrameCodec.WHATSAPP_KEY) return checkWhatsApp(row)
+        if (row.simKey == FrameCodec.WHATSAPP_KEY) {
+            return if (BuildConfig.EXPERIMENTAL_WHATSAPP) checkWhatsApp(row) else Rejection(RejectReason.SIM_UNAVAILABLE)
+        }
         if (!policy.allowRemoteSending()) return Rejection(RejectReason.SENDING_DISABLED)
         val since = clock.wallMs() - HOUR_MS
         val sentLastHour = store.transaction { countSendLogSince(since) - countWhatsAppSendsSince(since) }
