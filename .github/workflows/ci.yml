@@ -63,6 +63,8 @@ jobs:
               --header 'Content-Type: application/json' --data '{}' \
               https://localhost:8443/api/v1/list_devices | tee "$work/devices.json"
           grep -q '"items":\[\]' "$work/devices.json"
+          docker exec hb-smoke handsetbridge-gateway healthcheck
+          test "$(docker run --rm handsetbridge-gateway:ci version)" = "handsetbridge-gateway ci"
           docker run --rm --entrypoint test handsetbridge-gateway:ci -s /usr/share/licenses/handsetbridge-gateway/sqlcipher/LICENSE.md
 
       - name: Gateway logs

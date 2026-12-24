@@ -51,7 +51,7 @@ LABEL org.opencontainers.image.title="HandsetBridge Gateway" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 RUN apt-get update -qq && apt-get install -y --no-install-recommends \
-    ca-certificates curl libssl3 \
+    ca-certificates libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 handsetbridge \
     && useradd --system --uid 10001 --gid handsetbridge --home-dir /data --no-create-home handsetbridge \

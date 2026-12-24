@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -43,6 +44,7 @@ Commands:
   revoke-device        revoke a paired phone
   backup, restore      write or restore an encrypted snapshot
   serve                run the gateway
+  healthcheck          probe the gateway's own loopback listener (container healthcheck)
   version              print the version
 
 Run "handsetbridge-gateway <command> --help" for a command's flags.
@@ -65,6 +67,42 @@ func parseFlags(flags *flag.FlagSet, args []string) error {
 	return err
 }
 
+// healthcheck replaces curl in the container image. It only probes loopback,
+// where the gateway's own self-signed or private-CA certificate is expected.
+func healthcheck(args []string) error {
+	flags := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	target := flags.String("url", "https://127.0.0.1:8443/healthz", "loopback http(s) URL to probe; the certificate is not verified")
+	timeout := flags.Duration("timeout", 5*time.Second, "request timeout")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	u, err := url.Parse(*target)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("healthcheck: --url must be an http or https URL")
+	}
+	if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return errors.New("healthcheck: --url must point at a loopback address")
+	}
+	client := &http.Client{
+		Timeout:   *timeout,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, // #nosec G402 -- loopback probe of this gateway
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Get(u.String())
+	if err != nil {
+		return fmt.Errorf("healthcheck: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode >= http.StatusBadRequest {
+		return fmt.Errorf("healthcheck: %s returned %s", u.Redacted(), resp.Status)
+	}
+	return nil
+}
+
 func run(args []string, stdout, stderr io.Writer) error {
 	helpOutput = stdout
 	if err := runCommand(args, stdout, stderr); !errors.Is(err, errHelpShown) {
@@ -81,6 +119,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	case "-h", "-help", "--help", "help":
 		_, err := io.WriteString(stdout, usage)
 		return err
+	case "healthcheck":
+		return healthcheck(args[1:])
 	case "version", "--version":
 		_, err := fmt.Fprintln(stdout, "handsetbridge-gateway", version)
 		return err

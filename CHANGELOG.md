@@ -34,7 +34,13 @@ before 1.0.0.
   with Caddy TLS.
 - Encrypted backup and restore that revokes every restored credential.
 - Non-root, read-only container image that bundles third-party licences
-  under `/usr/share/licenses/handsetbridge-gateway`.
+  under `/usr/share/licenses/handsetbridge-gateway`. It ships no curl; the
+  Compose healthcheck uses the built-in, loopback-only `healthcheck` command.
+- Pairing attempts are limited per client (10 per minute). Behind a reverse
+  proxy on a loopback or private address, the client comes from the rightmost
+  `X-Forwarded-For` entry.
+- `handsetbridge-gateway version`, `--help` on every command, and the version
+  in the startup log.
 
 ### Android app
 

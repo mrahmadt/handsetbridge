@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +15,33 @@ import (
 
 	"handsetbridge.local/gateway"
 )
+
+func TestHealthcheckProbesOnlyLoopbackAndFailsOnErrorStatus(t *testing.T) {
+	healthy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}))
+	defer healthy.Close()
+	failing := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer failing.Close()
+
+	var out bytes.Buffer
+	for _, target := range []string{healthy.URL + "/healthz", healthy.URL + "/"} {
+		if err := run([]string{"healthcheck", "--url", target}, &out, &out); err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+	}
+	for _, target := range []string{failing.URL + "/healthz", "https://192.0.2.1/healthz", "file:///etc/passwd"} {
+		if err := run([]string{"healthcheck", "--url", target, "--timeout", "1s"}, &out, &out); err == nil {
+			t.Fatalf("%s: want an error", target)
+		}
+	}
+}
 
 func TestHelpAndVersionPrintUsageAndSucceed(t *testing.T) {
 	var stdout, stderr bytes.Buffer

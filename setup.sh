@@ -73,7 +73,7 @@ docker build --target runtime -t handsetbridge-gateway:local .
 compose run --rm -T setup init --if-missing --db /data/gateway.db --key-file /secrets/db.key
 echo "Back up gateway/secrets/db.key separately. Losing it makes the database and backups unreadable."
 compose up -d --wait --wait-timeout 60 gateway
-compose exec -T gateway curl -kfsS -o /dev/null https://127.0.0.1:9443/
+compose exec -T gateway handsetbridge-gateway healthcheck --url https://127.0.0.1:9443/
 
 origin=
 if [ -n "$domain" ]; then
