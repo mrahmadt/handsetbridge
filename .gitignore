@@ -17,7 +17,7 @@ __pycache__/
 **/.env.*
 /.dev-ca/
 # Written by scripts/make-dev-tls.sh; each developer's CA stays local.
-/android-app/app/src/debug/res/raw/handsetbridge_dev_ca.crt
+/android-app/app/src/devCa/res/raw/handsetbridge_dev_ca.crt
 /android-app/release-signing.properties
 /gateway/data/
 /gateway/secrets/

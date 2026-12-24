@@ -1,8 +1,37 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Release signing comes from HB_RELEASE_* environment variables or from the
+// gitignored android-app/release-signing.properties (storeFile, storePassword,
+// keyAlias, keyPassword). Without either, the release APK is built unsigned.
+val releaseSigning: Map<String, String>? = run {
+    val file = rootProject.file("release-signing.properties")
+    val props = Properties().apply { if (file.isFile) file.inputStream().use(::load) }
+    val values = mapOf(
+        "storeFile" to (System.getenv("HB_RELEASE_STORE_FILE") ?: props.getProperty("storeFile")),
+        "storePassword" to (System.getenv("HB_RELEASE_STORE_PASSWORD") ?: props.getProperty("storePassword")),
+        "keyAlias" to (System.getenv("HB_RELEASE_KEY_ALIAS") ?: props.getProperty("keyAlias")),
+        "keyPassword" to (System.getenv("HB_RELEASE_KEY_PASSWORD") ?: props.getProperty("keyPassword")),
+    ).filterValues { !it.isNullOrBlank() }.mapValues { it.value!! }
+    when {
+        values.isEmpty() -> null
+        values.size < 4 -> throw GradleException(
+            "Incomplete release signing config; missing ${
+                listOf("storeFile", "storePassword", "keyAlias", "keyPassword") - values.keys
+            }",
+        )
+        else -> values
+    }
+}
+
+// Debug builds trust a private development CA only when scripts/make-dev-tls.sh
+// has written one; the certificate is gitignored, so fresh clones build without it.
+val devCaCert = file("src/devCa/res/raw/handsetbridge_dev_ca.crt")
 
 android {
     namespace = "io.github.mrahmadt.handsetbridge"
@@ -12,9 +41,35 @@ android {
         applicationId = "io.github.mrahmadt.handsetbridge"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0-alpha01"
+        versionCode = 3
+        versionName = "1.0.0-rc.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getValue("storeFile"))
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    sourceSets {
+        getByName("debug") {
+            if (devCaCert.isFile) {
+                manifest.srcFile("src/devCa/AndroidManifest.xml")
+                res.srcDir("src/devCa/res")
+            }
+        }
     }
 
     buildFeatures {

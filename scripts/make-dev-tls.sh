@@ -8,7 +8,7 @@
 # Writes:
 #   gateway/tls/fullchain.pem                      server certificate + CA
 #   gateway/tls/tls.key                            server key (mode 0600)
-#   android-app/app/src/debug/res/raw/handsetbridge_dev_ca.crt
+#   android-app/app/src/devCa/res/raw/handsetbridge_dev_ca.crt
 #                                                  public CA the debug APK trusts
 #   .dev-ca/ca.key, .dev-ca/ca.pem                 CA key (keep private) and cert
 #
@@ -24,7 +24,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 ca_dir=${HB_DEV_CA_DIR:-$root/.dev-ca}
 tls_dir=${HB_TLS_DIR:-$root/gateway/tls}
-app_ca_out=${HB_APP_CA_OUT:-$root/android-app/app/src/debug/res/raw/handsetbridge_dev_ca.crt}
+app_ca_out=${HB_APP_CA_OUT:-$root/android-app/app/src/devCa/res/raw/handsetbridge_dev_ca.crt}
 
 umask 077
 work=$(mktemp -d)

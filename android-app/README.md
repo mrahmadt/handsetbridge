@@ -143,11 +143,16 @@ credentials and the local database.
 ## Network trust
 
 Release builds trust only the system CA store and require HTTPS; cleartext is
-disabled. **Debug builds only** additionally trust the development CA at
-`app/src/debug/res/raw/handsetbridge_dev_ca.crt` through a `<debug-overrides>`
-block in `app/src/debug/res/xml/network_security_config.xml`, wired up by
-`app/src/debug/AndroidManifest.xml`. The release manifest has no network security
-config.
+disabled. The release manifest has no network security config.
+
+**Debug builds only** can additionally trust a private development CA. The
+`scripts/make-dev-tls.sh` script writes it to the gitignored
+`app/src/devCa/res/raw/handsetbridge_dev_ca.crt`. When that file exists,
+`app/build.gradle.kts` adds `app/src/devCa/` to the debug source set, and its
+manifest wires up a `<debug-overrides>` block in
+`res/xml/network_security_config.xml`. Without the file, for example in a fresh
+clone or in CI, the debug build trusts only system CAs, like the release build.
+Rebuild the debug APK after you create or replace the CA.
 
 ## Build, test, install
 
@@ -168,8 +173,14 @@ run `connectedAndroidTest` unless a device or emulator you own is the only one
 attached.
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk` (local debug key).
-- Release APK: `app/build/outputs/apk/release/app-release-unsigned.apk`. It is
-  unsigned because no release signing key exists in this repository.
+- Release APK: `app/build/outputs/apk/release/app-release.apk` when signing is
+  configured, otherwise `app-release-unsigned.apk`. Signing values come from
+  `HB_RELEASE_STORE_FILE`, `HB_RELEASE_STORE_PASSWORD`, `HB_RELEASE_KEY_ALIAS`
+  and `HB_RELEASE_KEY_PASSWORD`, or the gitignored
+  `release-signing.properties` (`storeFile`, `storePassword`, `keyAlias`,
+  `keyPassword`). A partial configuration fails the build. The signing key
+  never belongs in the repository; see [Releasing](../docs/RELEASING.md).
+- Check a release APK with `../scripts/release/verify-apk.sh <apk> [version]`.
 
 Install a debug build on a specific device:
 
