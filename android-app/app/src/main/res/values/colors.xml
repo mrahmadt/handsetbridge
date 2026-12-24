@@ -1,0 +1,7 @@
+<resources>
+    <color name="bridge_navy">#122E51</color>
+    <color name="bridge_mint">#79ECD4</color>
+    <color name="bridge_paper">#F2F8FA</color>
+    <color name="logo_ink">@color/bridge_navy</color>
+    <color name="logo_accent">#007563</color>
+</resources>

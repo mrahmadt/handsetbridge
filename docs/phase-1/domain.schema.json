@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:handsetbridge:proposal:domain:1",
+  "title": "HandsetBridge Phase 1 proposed shared domain",
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "time": {"type": "string", "format": "date-time"},
+    "state": {"enum": ["accepted", "queued", "dispatched", "submitted", "delivered", "failed", "outcome-unknown", "expired", "cancelled"]},
+    "message": {
+      "type": "object", "additionalProperties": false,
+      "required": ["message_id", "user_id", "device_id", "sim_id", "conversation_id", "address_original", "direction", "occurred_at", "read", "body_access", "source"],
+      "properties": {
+        "message_id": {"$ref": "#/$defs/id"},
+        "user_id": {"$ref": "#/$defs/id"},
+        "device_id": {"$ref": "#/$defs/id"},
+        "sim_id": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "conversation_id": {"$ref": "#/$defs/id"},
+        "address_original": {"type": "string", "maxLength": 256},
+        "address_e164": {"type": ["string", "null"], "pattern": "^\\+[1-9][0-9]{1,14}$"},
+        "direction": {"enum": ["incoming", "outgoing"]},
+        "occurred_at": {"$ref": "#/$defs/time"},
+        "read": {"type": "boolean"},
+        "source": {"enum": ["provider", "broadcast-provisional"]},
+        "body_access": {"enum": ["granted", "not_granted", "filtered"]},
+        "body": {"type": "string"}
+      },
+      "allOf": [{"if": {"properties": {"body_access": {"enum": ["not_granted", "filtered"]}}}, "then": {"not": {"required": ["body"]}}}]
+    },
+    "command": {
+      "type": "object", "additionalProperties": false,
+      "required": ["command_id", "user_id", "client_id", "device_id", "sim_id", "state", "created_at", "expires_at", "allow_queue"],
+      "properties": {
+        "command_id": {"$ref": "#/$defs/id"},
+        "user_id": {"$ref": "#/$defs/id"},
+        "client_id": {"$ref": "#/$defs/id"},
+        "device_id": {"$ref": "#/$defs/id"},
+        "sim_id": {"$ref": "#/$defs/id"},
+        "state": {"$ref": "#/$defs/state"},
+        "created_at": {"$ref": "#/$defs/time"},
+        "expires_at": {"$ref": "#/$defs/time"},
+        "allow_queue": {"type": "boolean"},
+        "reason": {"type": ["string", "null"], "maxLength": 256},
+        "cancellation_requested": {"type": "boolean"},
+        "history": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["state", "at"],
+            "properties": {"state": {"$ref": "#/$defs/state"}, "at": {"$ref": "#/$defs/time"}, "reason": {"type": "string", "maxLength": 256}}
+          }
+        },
+        "parts": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["index", "sent", "delivery"],
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "sent": {"enum": ["pending", "submitted", "failed", "unknown"]},
+              "delivery": {"enum": ["pending", "delivered", "failed", "unsupported", "unknown"]},
+              "platform_code": {"type": ["integer", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event_id", "delivery_id", "type", "user_id", "device_id", "sim_id", "occurred_at", "recorded_at", "delayed", "data"],
+      "properties": {
+        "schema_version": {"const": "1"},
+        "event_id": {"$ref": "#/$defs/id"},
+        "delivery_id": {"$ref": "#/$defs/id"},
+        "type": {"enum": ["sms.received", "sms.sent", "send.status_changed", "device.online", "device.offline"]},
+        "user_id": {"$ref": "#/$defs/id"},
+        "device_id": {"$ref": "#/$defs/id"},
+        "sim_id": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "occurred_at": {"$ref": "#/$defs/time"},
+        "recorded_at": {"$ref": "#/$defs/time"},
+        "delayed": {"type": "boolean"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "message_id": {"$ref": "#/$defs/id"},
+            "command_id": {"$ref": "#/$defs/id"},
+            "state": {"$ref": "#/$defs/state"},
+            "direction": {"enum": ["incoming", "outgoing"]},
+            "body_access": {"enum": ["granted", "not_granted", "filtered"]},
+            "body": {"type": "string"},
+            "last_sync_at": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]}
+          },
+          "allOf": [{"if": {"required": ["body"]}, "then": {"required": ["body_access"], "properties": {"body_access": {"const": "granted"}}}}]
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"enum": ["sms.received", "sms.sent"]}}}, "then": {"properties": {"data": {"required": ["message_id", "direction", "body_access"]}}}},
+        {"if": {"properties": {"type": {"const": "send.status_changed"}}}, "then": {"properties": {"data": {"required": ["command_id", "state"]}}}},
+        {"if": {"properties": {"type": {"enum": ["device.online", "device.offline"]}}}, "then": {"properties": {"sim_id": {"type": "null"}, "data": {"required": ["last_sync_at"], "not": {"required": ["body"]}}}}}
+      ]
+    }
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/message"},
+    {"$ref": "#/$defs/command"},
+    {"$ref": "#/$defs/event"}
+  ]
+}

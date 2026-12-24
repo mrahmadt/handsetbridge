@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Yana feasibility probe</string>
+    <string name="diagnostics_loading">Loading latest send result</string>
+    <string name="diagnostics_save">Save diagnostic report</string>
+    <string name="diagnostics_privacy">Saves result codes, timestamps, device information and up to 100 recent tests. No SMS text, phone numbers, fingerprints or credentials. Choose local storage to keep the report on this phone.</string>
+    <string name="diagnostics_no_picker">No document picker is available. Diagnostics remain on this phone.</string>
+    <string name="diagnostics_cancelled">Report not saved.</string>
+    <string name="diagnostics_no_destination">The document picker returned no destination. Try saving again.</string>
+    <string name="diagnostics_saving">Saving diagnostic report</string>
+    <string name="diagnostics_saved">Diagnostic report saved. Review it before sharing; it includes test times and subscription IDs.</string>
+    <string name="diagnostics_write_failed">Could not finish saving. A partial file may remain; delete it and choose a writable destination.</string>
+    <string name="diagnostics_access_denied">Access to the report destination was denied. Choose a destination you can write to.</string>
+    <string name="diagnostics_storage_failed">Could not read diagnostic storage. Preserve the app data and try again.</string>
+</resources>

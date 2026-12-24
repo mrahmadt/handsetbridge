@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="30" android:translateY="30" android:scaleX="0.48" android:scaleY="0.48">
+        <path android:fillColor="@color/bridge_paper" android:fillType="evenOdd"
+            android:pathData="M16 2H29Q40 2 40 13V35H65V54H40V72Q40 83 29 83H16Q5 83 5 72V13Q5 2 16 2Z M17 69a3 3 0 0 0 0 6h11a3 3 0 0 0 0-6Z" />
+        <path android:fillColor="@color/bridge_mint" android:fillType="evenOdd"
+            android:pathData="M71 17H84Q95 17 95 28V87Q95 98 84 98H71Q60 98 60 87V65H40V46H60V28Q60 17 71 17Z M72 84a3 3 0 0 0 0 6h11a3 3 0 0 0 0-6Z" />
+    </group>
+</vector>

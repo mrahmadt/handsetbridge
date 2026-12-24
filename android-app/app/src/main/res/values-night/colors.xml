@@ -1,0 +1,4 @@
+<resources>
+    <color name="logo_ink">@color/bridge_paper</color>
+    <color name="logo_accent">@color/bridge_mint</color>
+</resources>

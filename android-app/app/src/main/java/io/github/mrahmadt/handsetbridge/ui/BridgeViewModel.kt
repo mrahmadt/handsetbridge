@@ -1,0 +1,271 @@
+package io.github.mrahmadt.handsetbridge.ui
+
+import android.Manifest
+import android.app.Application
+import android.os.Build
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.mrahmadt.handsetbridge.PairingCredentials
+import io.github.mrahmadt.handsetbridge.PairingException
+import io.github.mrahmadt.handsetbridge.PairingLink
+import io.github.mrahmadt.handsetbridge.PairingRequest
+import io.github.mrahmadt.handsetbridge.app.BridgeApp
+import io.github.mrahmadt.handsetbridge.app.BridgeGraph
+import io.github.mrahmadt.handsetbridge.app.BridgeSettingsValues
+import io.github.mrahmadt.handsetbridge.net.ConnectionStatus
+import io.github.mrahmadt.handsetbridge.net.Tick
+import io.github.mrahmadt.handsetbridge.protocol.SimInfo
+import io.github.mrahmadt.handsetbridge.sync.MetaKeys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+
+sealed interface AppScreen {
+    data object Loading : AppScreen
+
+    /** Stored credentials cannot be decrypted; pairing stays blocked until the user erases them. */
+    data object Unreadable : AppScreen
+    data object Pairing : AppScreen
+    data class Paired(val gateway: String, val deviceSuffix: String, val windowStart: Instant, val historyDays: Int) : AppScreen
+}
+
+data class Grants(
+    val readSms: Boolean = false,
+    val sendSms: Boolean = false,
+    val readPhoneState: Boolean = false,
+    val notifications: Boolean = true,
+    val batteryExempt: Boolean = false,
+    val whatsAppInstalled: Boolean = false,
+    val notificationAccess: Boolean = false,
+    val whatsAppAccessibility: Boolean = false,
+)
+
+data class DashboardState(
+    val connection: ConnectionStatus = ConnectionStatus(),
+    val settings: BridgeSettingsValues = BridgeSettingsValues(),
+    val grants: Grants = Grants(),
+    val sims: List<SimInfo> = emptyList(),
+    val backfillDone: Boolean = false,
+    val backfillTotal: Int = 0,
+    val backfillUploaded: Int = 0,
+    val lastSyncAtMs: Long? = null,
+    val recent: List<SendActivity> = emptyList(),
+)
+
+class BridgeViewModel(application: Application) : AndroidViewModel(application) {
+    private val graph: BridgeGraph = (application as BridgeApp).graph
+
+    private val screenState = MutableStateFlow<AppScreen>(AppScreen.Loading)
+    val screen: StateFlow<AppScreen> = screenState
+
+    var gatewayUrl by mutableStateOf("")
+    val code = TextFieldState()
+    var deviceName by mutableStateOf(Build.MODEL.orEmpty().ifBlank { "Android phone" })
+    var historyDays by mutableStateOf("90")
+    var pairing by mutableStateOf(false)
+        private set
+    var pairingError by mutableStateOf<String?>(null)
+        private set
+
+    private val eventChannel = Channel<String>(Channel.BUFFERED)
+    val events = eventChannel.receiveAsFlow()
+
+    private val refresh = MutableStateFlow(0)
+
+    val dashboard: StateFlow<DashboardState> =
+        combine(
+            graph.status.status,
+            graph.settings.values,
+            graph.store.changes.onStart { emit(Unit) },
+            refresh,
+        ) { connection, settings, _, _ -> connection to settings }
+            .conflate()
+            .transform { (connection, settings) ->
+                emit(loadDashboard(connection, settings))
+                delay(DASHBOARD_THROTTLE_MS)
+            }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardState())
+
+    init {
+        viewModelScope.launch { loadScreen() }
+    }
+
+    private suspend fun loadScreen() {
+        screenState.value = withContext(Dispatchers.IO) {
+            try {
+                graph.credentialStore.load()?.toScreen() ?: AppScreen.Pairing
+            } catch (_: IllegalStateException) {
+                AppScreen.Unreadable
+            }
+        }
+        if (screenState.value is AppScreen.Paired) startIfAllowed()
+    }
+
+    private fun PairingCredentials.toScreen() =
+        AppScreen.Paired(origin.ifBlank { "Unknown gateway" }, deviceId.takeLast(6), windowStart, historyDays)
+
+    /** Called when the app comes to the foreground; the only moment Android lets us start a foreground service freely. */
+    fun startIfAllowed() {
+        if (screenState.value is AppScreen.Paired && !graph.settings.paused()) graph.startService()
+        refreshState()
+    }
+
+    fun refreshState() {
+        refresh.value += 1
+    }
+
+    fun handleLink(link: PairingLink?) {
+        viewModelScope.launch {
+            val current = screenState.first { it !is AppScreen.Loading }
+            if (current is AppScreen.Paired) {
+                eventChannel.send("This phone is already paired. Unpair it first to use a new link.")
+                return@launch
+            }
+            if (current is AppScreen.Unreadable) {
+                eventChannel.send("Erase the unreadable pairing data first.")
+                return@launch
+            }
+            if (link == null) {
+                eventChannel.send("That is not a HandsetBridge pairing link.")
+                return@launch
+            }
+            gatewayUrl = link.origin
+            code.edit { replace(0, length, link.code) }
+            pairingError = null
+            eventChannel.send("Pairing details filled in. Check them, then tap Pair phone.")
+        }
+    }
+
+    fun pair() {
+        if (pairing) return
+        val days = historyDays.toIntOrNull()
+        if (days == null) {
+            pairingError = "Enter the number of history days."
+            return
+        }
+        val request = PairingRequest(gatewayUrl, code.text.toString(), deviceName, days)
+        pairing = true
+        pairingError = null
+        viewModelScope.launch {
+            try {
+                val credentials = withContext(Dispatchers.IO) { graph.pairingWorkflow.pair(request) }
+                code.edit { replace(0, length, "") }
+                graph.settings.setPaused(false)
+                screenState.value = credentials.toScreen()
+                graph.startService()
+            } catch (error: PairingException) {
+                pairingError = error.message
+            } catch (_: IllegalStateException) {
+                pairingError =
+                    "The gateway may have paired this phone, but its credential was not saved. Check the gateway before retrying."
+            } finally {
+                pairing = false
+            }
+        }
+    }
+
+    fun setAllowRemoteSending(value: Boolean) {
+        graph.settings.setAllowRemoteSending(value)
+    }
+
+    fun setHourlyLimit(value: Int) {
+        graph.settings.setHourlyLimit(value)
+    }
+
+    fun setWhatsAppEnabled(value: Boolean) {
+        graph.settings.setWhatsAppEnabled(value)
+    }
+
+    fun setAllowWhatsAppSending(value: Boolean) {
+        graph.settings.setAllowWhatsAppSending(value)
+    }
+
+    fun setWhatsAppHourlyLimit(value: Int) {
+        graph.settings.setWhatsAppHourlyLimit(value)
+    }
+
+    fun setPaused(paused: Boolean) {
+        graph.settings.setPaused(paused)
+        if (paused) {
+            graph.stopService()
+        } else {
+            graph.startService()
+        }
+    }
+
+    /** Stops the connection, then wipes credentials, local database and settings. */
+    fun unpair() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { graph.unpair() }
+            graph.stopService()
+            gatewayUrl = ""
+            code.edit { replace(0, length, "") }
+            pairingError = null
+            screenState.value = AppScreen.Pairing
+        }
+    }
+
+    fun onPermissionResult(permission: String) {
+        graph.settings.markRequested(permission)
+        when (permission) {
+            Manifest.permission.READ_SMS -> graph.signal(Tick.KICK)
+            Manifest.permission.READ_PHONE_STATE -> graph.signal(Tick.SIMS_CHANGED)
+        }
+        refreshState()
+    }
+
+    fun wasRequested(permission: String): Boolean = graph.settings.wasRequested(permission)
+
+    private suspend fun loadDashboard(connection: ConnectionStatus, settings: BridgeSettingsValues): DashboardState {
+        val permissions = graph.permissions
+        val grants = Grants(
+            readSms = permissions.canReadSms(),
+            sendSms = permissions.canSendSms(),
+            readPhoneState = permissions.canReadPhoneState(),
+            notifications = permissions.canPostNotifications(),
+            batteryExempt = permissions.ignoresBatteryOptimizations(),
+            whatsAppInstalled = permissions.whatsAppInstalled(),
+            notificationAccess = permissions.hasNotificationAccess(),
+            whatsAppAccessibility = permissions.hasWhatsAppAccessibility(),
+        )
+        val progress = graph.sync.progress()
+        val (pendingRows, lastSync, recent) = graph.store.read {
+            Triple(outboxCount(), getMeta(MetaKeys.LAST_COMPLETE_AT)?.toLongOrNull(), recentCommands(RECENT_LIMIT))
+        }
+        return DashboardState(
+            connection = connection,
+            settings = settings,
+            grants = grants,
+            sims = graph.simInventory.current(),
+            backfillDone = progress.done,
+            backfillTotal = progress.total,
+            backfillUploaded = (progress.processed - pendingRows).coerceIn(0, progress.total.coerceAtLeast(0)),
+            lastSyncAtMs = lastSync,
+            recent = recent.map(::describeSend),
+        )
+    }
+
+    private companion object {
+        const val DASHBOARD_THROTTLE_MS = 400L
+        const val RECENT_LIMIT = 15
+    }
+}

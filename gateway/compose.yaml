@@ -1,0 +1,72 @@
+services:
+  gateway:
+    image: handsetbridge-gateway:local
+    command:
+      - serve
+      - --db
+      - /data/gateway.db
+      - --key-file
+      - /secrets/db.key
+      - --tls-cert
+      - /tls/fullchain.pem
+      - --tls-key
+      - /tls/tls.key
+      - --listen
+      - 0.0.0.0:8443
+      - --admin-listen
+      - 0.0.0.0:9443
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:9443:9443"
+    volumes:
+      - ./data:/data
+      - ./tls:/tls:ro
+      - ./secrets:/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--insecure", "https://127.0.0.1:8443/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+  proxy:
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    profiles: ["public"]
+    environment:
+      HB_PUBLIC_DOMAIN: "${HB_PUBLIC_DOMAIN:-}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls/fullchain.pem:/etc/caddy/gateway.pem:ro
+      - caddy_data:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+  setup:
+    image: handsetbridge-gateway:local
+    profiles: ["tools"]
+    command: ["init", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key"]
+    volumes:
+      - ./data:/data
+      - ./secrets:/secrets
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  caddy_data:

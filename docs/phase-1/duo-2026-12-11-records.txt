@@ -1,0 +1,149 @@
+Surface Duo: fresh single-segment send after reported SIM credit correction
+Date: 2026-12-11, device time zone +03:00
+
+Scope
+-----
+The owner reported correcting the SIM's insufficient-credit condition.
+The balance and carrier account were not inspected. One new, separately
+confirmed ASCII SMS was sent to the previously authorized recipient.
+The two failed December 10 attempts were not retried.
+
+Device: Microsoft Surface Duo; Android 12/API 32; stc slot 1, subscription 2.
+Package: org.example.yana.probe, version 0.0.1-phase1.
+Installed test APK SHA-256, rechecked after the test:
+e6a41debc9d4524ac301a4adc927f2a07d55b6c74dd8e7251bbe06633ca5c262
+
+No app update, permission change, role change, network-mode change, gateway,
+or public tunnel was needed. This is a local SmsManager feasibility test,
+not a gateway/MCP dispatch or delivery-status synchronization test.
+
+A. Before sending
+-----------------
+Read-only device snapshot at 2026-12-11T05:08:00+0300:
+
+default_sms_role: com.google.android.apps.messaging
+versionCode=1 minSdk=31 targetSdk=37
+versionName=0.0.1-phase1
+
+All four existing runtime grants (READ_SMS, RECEIVE_SMS, SEND_SMS and
+READ_PHONE_STATE) remained granted. The live provider metadata query showed
+11 inbox rows and no outgoing row. Addresses and bodies were not queried.
+
+Probe UI diagnostic excerpt:
+
+Stopped. Pending telemetry retained locally.
+Default SMS: unavailable
+READ_SMS: granted
+RECEIVE_SMS: granted
+SEND_SMS: granted
+READ_PHONE_STATE: granted
+Provider incoming: 6
+Provider outgoing: 1
+Pending telemetry: 0
+Last complete scan: 2026-12-10T14:28:16.815008Z
+Test commands: failed: 1
+
+The probe's provider counters were stale local scan data, not a current
+provider count. Capture stayed stopped; no history scan was run in this test.
+
+B. New send review and confirmation
+-----------------------------------
+The existing on-device consent flow was used. Review showed:
+
+Recipient: [RECIPIENT REDACTED]
+Subscription: 2, slot 1
+Segments: 1
+
+Synthetic test text: Yana test 2026-12-11 A1.
+Confirmation timestamp read from device immediately before the single tap:
+2026-12-11T05:10:12+0300
+
+Initial post-confirmation probe UI excerpt:
+
+Pending telemetry: 1
+Test commands: attempting: 1, failed: 1
+
+This was a UI snapshot, not an exact transition timestamp; the diagnostic
+label does not refresh automatically when subsequent callbacks arrive.
+
+C. Redacted radio records
+------------------------
+Source: adb -s <DUO_SERIAL> logcat -b radio -d -v threadtime
+Only send/status-report metadata in the 05:10 test window was retained.
+Message IDs and the acknowledgement PDU were redacted; no SMS body, recipient
+number, subscriber identifier, or delivery-report PDU was retained.
+
+12-11 05:10:12.423  3420 23658 D ImsSmsDispatcher [0]: isAvailable: up=true, reg= true, cap= false
+12-11 05:10:12.432  3420 23658 D GsmSMSDispatcher: sendSms:  isIms()=false mRetryCount=0 mImsRetry=0 mMessageRef=0 mUsesImsServiceForIms=false SS=0 {x-message-id:[REDACTED]}
+12-11 05:10:12.435  3420 23658 D RILJ    : [0735]> SEND_SMS [PHONE0]
+12-11 05:10:13.470  3420  3523 D RILJ    : [0735]< SEND_SMS { mMessageRef = 5, mErrorCode = -1, mAckPdu = [REDACTED], {x-message-id:[REDACTED]}} [PHONE0]
+12-11 05:10:14.882  3420  3523 D RILJ    : [UNSL]< UNSOL_RESPONSE_NEW_SMS_STATUS_REPORT [PHONE0]
+
+There was one RIL SEND_SMS request in this test window. Its response was
+1.035 s later; the status-report indication was 2.447 s after the request.
+These are intervals from a single radio-clock sample, not a latency guarantee
+or a measurement of gateway/UI persistence time.
+
+D. Refreshed persisted state
+---------------------------
+The probe's Refresh diagnostics control was used. Device timestamp immediately
+before the refreshed UI dump: 2026-12-11T05:10:46+0300.
+
+Stopped. Pending telemetry retained locally.
+Default SMS: unavailable
+READ_SMS: granted
+RECEIVE_SMS: granted
+SEND_SMS: granted
+READ_PHONE_STATE: granted
+Provider incoming: 6
+Provider outgoing: 1
+Pending telemetry: 3
+Last complete scan: 2026-12-10T14:28:16.815008Z
+Test commands: delivered: 1, failed: 1
+
+ProbeStore.summary reads these command counts from its SQLite database.
+ProbeLogic.outcome only returns delivered when every sent result is -1
+(Activity.RESULT_OK) and every parsed 3GPP TP-ST is 0x00. SendResultReceiver
+requires a 3GPP status-report PDU before recording a delivery result.
+The raw callback values/PDU were not exported; the evidence is the persisted
+state interpreted using that implementation, plus the independent radio log.
+The old failed command remains failed; one new command is delivered.
+Delivery is a carrier report, not a read receipt or direct iPhone observation.
+
+E. After sending and cleanup
+---------------------------
+Read-only snapshot at 2026-12-11T05:11:14+0300:
+
+default_sms_role: com.google.android.apps.messaging
+
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)
+
+New outgoing provider row from the metadata-only query:
+Row: 2 _id=15, type=2, status=0, error_code=-1, sub_id=2
+
+The provider also contained 13 inbox rows at this snapshot; their contents
+were not inspected or correlated with this test. The outgoing provider row
+alone is not the delivery proof; the probe state and radio records are
+recorded separately above.
+
+carrier_config_applied_bool = false
+
+Only this test's recipient/text form fields were cleared. The one-send consent
+switch was verified off, the temporary UI XML dump removed, and the screen
+returned to sleep. Capture remained stopped. The three pending telemetry
+events remain local; they were not uploaded or acknowledged by a receiver.
+
+Interpretation and limits
+-------------------------
+One explicit-SIM, single-segment send now has a carrier delivery confirmation
+on this Duo/stc configuration. The result is consistent with the owner's
+reported credit correction, but does not independently prove billing was the
+sole cause of the earlier failures or that error 38 means insufficient credit.
+SMS-over-IMS cap=false and carrier_config_applied_bool=false persisted despite
+success: neither flag was a sending blocker in this run.
+
+Recipient visual confirmation and originating-number verification remain
+unrecorded. This does not verify a second SIM, SIM removal/swap, multipart or
+Unicode carrier behavior, a successful Google Messages send, all carriers,
+or gateway/MCP operation. The broader Phase 1 gate remains open.

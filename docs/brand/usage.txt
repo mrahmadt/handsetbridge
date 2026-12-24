@@ -1,0 +1,15 @@
+HandsetBridge by Yana  /  Paired H
+Two handsets form an H. The bar between them is the connection you control.
+Keeps the navy and mint already in the owner portal.
+
+Suggested line: Your phone. Your gateway.
+Wordmark: Manrope ExtraBold, weight 800. The supplied logos use outlines.
+Interface: Roboto Regular for body text and Medium for labels.
+Icons: Rounded ends, 2 px stroke at 24 px. Inherit the foreground color when used inline.
+
+Use mint on navy and teal on light surfaces.
+Allow half a symbol width of clear space on all sides of the logo.
+Below 180 px wide, use the symbol alone. Use mark-mono for single-color printing.
+Keep the app icon square; the launcher applies its own mask. Import the two
+108-unit SVG layers as vector artwork for an Android adaptive icon.
+Keep dynamic color for Android controls; never use brand color alone for status.

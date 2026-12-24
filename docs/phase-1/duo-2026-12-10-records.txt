@@ -1,0 +1,147 @@
+Surface Duo: retained, redacted execution records
+Event date: 2026-12-10, device time zone +03:00
+
+Scope and provenance
+--------------------
+These are execution excerpts, not a reconstruction from the narrative report.
+Section A was re-read from the same authorized Surface Duo after the test.
+Section B was recovered from the original successful read_bash tool result.
+No new SMS was sent, retried, or requested during this evidence recovery.
+No message bodies, addresses, subscriber identifiers, credentials, or SMS PDUs are
+included. Device selection is represented below as <DUO_SERIAL>. Message IDs
+and notification tags/keys are replaced with [REDACTED].
+
+A. Read-only device records
+--------------------------
+Commands used (with the device selector redacted):
+
+adb -s <DUO_SERIAL> shell date +%Y-%m-%dT%H:%M:%S%z
+adb -s <DUO_SERIAL> logcat -b radio -d -v threadtime
+adb -s <DUO_SERIAL> shell cmd role get-role-holders android.app.role.SMS
+adb -s <DUO_SERIAL> shell content query --uri content://sms --projection _id:type:status:error_code:sub_id
+adb -s <DUO_SERIAL> shell dumpsys activity services org.example.yana.probe/.ProbeService
+adb -s <DUO_SERIAL> shell dumpsys notification
+adb -s <DUO_SERIAL> shell dumpsys carrier_config
+
+The radio and notification outputs were filtered in memory before retaining
+these excerpts. No notification text or provider body/address was retained.
+The metadata/role/service snapshot was taken at this device-reported time:
+
+2026-12-10T17:33:00+0300
+
+A1. First outbound test window (probe)
+
+12-10 09:09:41.484  3420  3625 D ImsSmsDispatcher [0]: isAvailable: up=true, reg= true, cap= false
+12-10 09:09:41.515  3420  3625 D GsmSMSDispatcher: sendSms:  isIms()=false mRetryCount=0 mImsRetry=0 mMessageRef=0 mUsesImsServiceForIms=false SS=0 {x-message-id:[REDACTED]}
+12-10 09:09:41.520  3420  3625 D RILJ    : [0415]> SEND_SMS [PHONE0]
+12-10 09:12:10.708  3420  3523 D RILJ    : [0415]< SEND_SMS error 40 [PHONE0]
+12-10 09:12:10.709  3420  3523 D RilRequest: [0415]< SEND_SMS error: com.android.internal.telephony.CommandException: MODEM_ERR ret={ mMessageRef = 0, mErrorCode = 38, mAckPdu = , {x-message-id:[REDACTED]}} result={ when=-1h40m34s999ms what=2 obj=com.android.internal.telephony.SMSDispatcher$SmsTracker@6b73cbf target=com.android.internal.telephony.gsm.GsmSMSDispatcher }
+12-10 09:12:10.878  3420  3420 D SMSDispatcher: SMS failed with error 111, errorCode 38
+
+A2. Second outbound test window (Google Messages)
+
+12-10 16:53:12.074  3420  3608 D ImsSmsDispatcher [0]: isAvailable: up=true, reg= true, cap= false
+12-10 16:53:12.090  3420  3608 D GsmSMSDispatcher: sendSms:  isIms()=false mRetryCount=0 mImsRetry=0 mMessageRef=0 mUsesImsServiceForIms=false SS=0 {x-message-id:[REDACTED]}
+12-10 16:53:12.092  3420  3608 D RILJ    : [0530]> SEND_SMS [PHONE0]
+12-10 16:55:35.938  3420  3523 D RILJ    : [0530]< SEND_SMS error 40 [PHONE0]
+12-10 16:55:35.939  3420  3523 D RilRequest: [0530]< SEND_SMS error: com.android.internal.telephony.CommandException: MODEM_ERR ret={ mMessageRef = 1, mErrorCode = 38, mAckPdu = , {x-message-id:[REDACTED]}} result={ when=-9h24m0s229ms what=2 obj=com.android.internal.telephony.SMSDispatcher$SmsTracker@453a91 target=com.android.internal.telephony.gsm.GsmSMSDispatcher }
+12-10 16:55:35.954  3420  3420 D SMSDispatcher: SMS failed with error 111, errorCode 38
+
+Derived from the SEND_SMS request and SMSDispatcher failure timestamps:
+first attempt 149.358 s; second attempt 143.862 s.
+These are dispatcher timings, not measurements of app callback persistence.
+The test schedule identifies the apps; these radio lines alone do not name
+the requesting app. They establish the same lower-level failure in both
+scheduled test windows, not the carrier's underlying reason.
+
+A3. Incoming test window
+
+12-10 17:28:14.345  3420  3523 D RILJ    : [UNSL]< UNSOL_RESPONSE_NEW_SMS [PHONE0]
+12-10 17:28:14.409  3420  3545 D RILJ    : [0539]> SMS_ACKNOWLEDGE success = true cause = 0 [PHONE0]
+12-10 17:28:14.614  3420  3523 D RILJ    : [0539]< SMS_ACKNOWLEDGE  [PHONE0]
+
+A4. SMS role, provider metadata, and stopped capture service
+
+com.google.android.apps.messaging
+
+Row: 0 _id=8, type=1, status=-1, error_code=-1, sub_id=2
+Row: 1 _id=5, type=1, status=-1, error_code=-1, sub_id=2
+Row: 2 _id=4, type=1, status=-1, error_code=-1, sub_id=2
+Row: 3 _id=3, type=1, status=-1, error_code=0, sub_id=2
+Row: 4 _id=2, type=1, status=-1, error_code=0, sub_id=2
+Row: 5 _id=1, type=1, status=-1, error_code=0, sub_id=2
+
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)
+
+A5. Matching Google Messages notification metadata, observed after the test
+
+    NotificationRecord(0x01afabba: pkg=com.google.android.apps.messaging user=UserHandle{0} id=2 tag=[REDACTED] importance=4 key=[REDACTED] Notification(channel=bugle_default_channel shortcut=6 contentView=null vibrate=null sound=null tick defaults=0x0 flags=0x10 color=0xff8ab4f8 category=msg groupKey=[REDACTED] actions=2 vis=PRIVATE))
+            when=1796912894601
+      mRankingTimeMs=1796912894601
+      mCreationTimeMs=1796912896551
+      mUpdateTimeMs=1796912896551
+
+The app-provided "when" converts to 2026-12-10T17:28:14.601+03:00.
+The system record's creation time converts to 17:28:16.551+03:00.
+"when" is not the notification posting time or proof that the user saw it.
+
+A6. Carrier-config snapshot after the test
+
+            carrier_config_applied_bool = false
+
+This flag and cap=false do not by themselves establish why sending failed.
+Error 38 is retained as a modem-supplied errorCode. No over-the-air RP packet
+or carrier trace was captured, so an RP-cause interpretation and a permanent
+Surface Duo/stc incompatibility are not established by these excerpts.
+
+B. Surviving receiver-side observation
+-------------------------------------
+Recovered from this session's original events.jsonl post-tool record:
+event ID: f9097a68-a5fb-4fd3-98e8-9e63296711b9
+event timestamp: 2026-12-10T14:28:42.677Z
+tool: read_bash
+tool call ID: toolu_01EpLmwuK1A6c7h989bCq1EH
+resultType: success
+
+Exact retained result:
+
+17:28:22 radio_new_sms=1 incoming_receipts=1
+17:28:42 after settle: incoming_receipts=1
+<shellId: watch completed with exit code 0>
+
+The watcher command, recovered from its retained shell record, was:
+
+ADB=~/Library/Android/sdk/platform-tools/adb; cd /tmp/yana-incoming
+for i in $(seq 1 150); do
+  n=$($ADB logcat -b radio -d -T '12-10 17:05:00.000' 2>/dev/null | grep -c 'UNSOL_RESPONSE_NEW_SMS')
+  inc=$(grep -c '"kind":"incoming"' receipts.jsonl 2>/dev/null)
+  if [ "$n" -gt 0 ] || [ "$inc" -gt 0 ]; then echo "$(date +%T) radio_new_sms=$n incoming_receipts=$inc"; sleep 20; echo "$(date +%T) after settle: incoming_receipts=$(grep -c '"kind":"incoming"' receipts.jsonl)"; exit 0; fi
+  sleep 10
+done; echo "timeout: no incoming SMS in 25 min"
+
+This result counted an incoming-kind record in the receiver's receipts.jsonl,
+not a heartbeat. The watcher exited on either signal; exit code 0 alone would
+not prove receipt, but both printed counts were 1. Its errors were suppressed,
+so no negative-case reliability claim is made for this temporary watcher.
+Its timestamps came from the Mac; radio timestamps came from the phone.
+Clock offset was not measured, so these records are not a latency benchmark.
+
+Evidence limits
+---------------
+The temporary receiver directory and raw receipts.jsonl were deleted before
+this recovery. The original follow-up query results for shell IDs 3085 and
+3089 were elided in the retained transcript; their receipt contents could not
+be recovered. The watcher count above is the surviving receiver evidence.
+
+Consequently, do not assert exact probe observation times 17:28:14.692 and
+17:28:16.126, a matched broadcast/provider fingerprint, parts=1, contiguous
+sequences 24-73, zero pending outbox, or per-frame acknowledgements from this
+record. Those claims require the missing journal or another controlled run.
+This is evidence of phone receipt and a receiver incoming-event count, not
+production message-body sync, latency, replay, or crash-durability validation.
+
+The earlier run notes report a temporary sink modification accepting a
+non-1 initial sequence. That copy was not retained either; this run must not
+be cited as verification of the unmodified repository sink's resumption.
+The repository sink still requires sequence 1 for a new journal.

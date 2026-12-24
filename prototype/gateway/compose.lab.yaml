@@ -1,0 +1,26 @@
+services:
+  sink:
+    image: yana-phase1-sink:local
+    pull_policy: never
+    user: "${LAB_UID:?Set LAB_UID to the lab file owner}:${LAB_GID:?Set LAB_GID to the lab file group}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - type: bind
+        source: "${LAB_TLS_DIR:?Set LAB_TLS_DIR to a private absolute directory}"
+        target: /run/lab
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: "${LAB_DATA_DIR:?Set LAB_DATA_DIR to an existing private absolute directory}"
+        target: /data
+        bind: {create_host_path: false}
+    command:
+      - -listen=0.0.0.0:8443
+      - -cert=/run/lab/fullchain.pem
+      - -key=/run/lab/tls.key
+      - -token-file=/run/lab/probe-token
+      - -receipts=/data/probe-receipts.jsonl

@@ -1,0 +1,15 @@
+{$HB_PUBLIC_DOMAIN} {
+	@allowed path /mcp /api/v1/* /phone/pair /phone/ws /healthz
+	handle @allowed {
+		reverse_proxy https://gateway:8443 {
+			transport http {
+				tls_trust_pool file /etc/caddy/gateway.pem
+				tls_server_name localhost
+			}
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}
