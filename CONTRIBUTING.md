@@ -45,8 +45,9 @@ script has written it; the certificate and keys are gitignored.
 2. Add or update tests for behaviour you change. Security-sensitive changes
    (auth, scopes, pairing, sending, webhooks) need tests for both the allowed
    and the denied paths.
-3. CI must pass: gateway race tests, `go vet` and `govulncheck`, plus Android unit
-   tests, lint and builds.
+3. Run the relevant [local checks](docs/RELEASING.md#local-checks) and include
+   the commands, results and any skipped checks in the pull request. Opening
+   a pull request doesn't start a build.
 4. Never change the wire protocol, database schema or API contract without
    a migration and a version note in the relevant document.
 

@@ -237,8 +237,8 @@ Never apply that reset instruction to real HandsetBridge product data.
 6. Only with a dedicated consenting recipient: request test-send permission,
    select one explicit SIM, enable one send, enter the recipient/text, review
    the full confirmation and segment count, then choose **Consent and send once**.
-   Repeat separately for the second SIM, with fresh consent. Nothing in CI or
-   the setup steps invokes this control.
+   Repeat separately for the second SIM, with fresh consent. Neither the
+   automated tests nor the setup steps invoke this control.
 7. Switch networks/restart the sink and compare original event IDs/sequences.
    Stop the connection when done.
 

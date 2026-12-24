@@ -160,7 +160,7 @@ disabled. The release manifest has no network security config.
 `app/build.gradle.kts` adds `app/src/devCa/` to the debug source set, and its
 manifest wires up a `<debug-overrides>` block in
 `res/xml/network_security_config.xml`. Without the file, for example in a fresh
-clone or in CI, the debug build trusts only system CAs, like the release build.
+clone, the debug build trusts only system CAs, like the release build.
 Rebuild the debug APK after you create or replace the CA.
 
 ## Build, test, install

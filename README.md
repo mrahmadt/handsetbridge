@@ -161,9 +161,7 @@ operations and recovery, is in [Deploying HandsetBridge](docs/phase-2/deployment
 ### Verify the download
 
 Download the APK, `THIRD_PARTY_NOTICES.md` and `SHA256SUMS` together. In the
-download directory, run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`).
-Verify the build provenance with
-`gh attestation verify HandsetBridge-1.0.0-rc.1.apk --repo mrahmadt/handsetbridge`.
+download directory, run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c SHA256SUMS`).
 
 The project signing certificate fingerprint is pending the first release.
 Before installing, [check the signer](docs/RELEASING.md#verify-the-draft-apk)
@@ -230,7 +228,7 @@ has and hasn't been verified.
 | [Wire protocol v1](docs/phase-2/protocol.md) | The phone-to-gateway contract |
 | [Gateway](gateway/README.md) / [Android app](android-app/README.md) | Component internals, build and test |
 | [Release checklist](docs/phase-2/release-checklist.md) | Verified scope, known limitations, open items |
-| [Releasing](docs/RELEASING.md) | Maintainer runbook: signing, CI, tags, emulator matrix |
+| [Releasing](docs/RELEASING.md) | Local checks, APK signing, emulator matrix and manual releases |
 | [Design records](docs/phase-1/decision-record.md) | Phase 1 research, [architecture](docs/phase-1/architecture.md) and [threat model](docs/phase-1/threat-model.md) |
 
 ## Contributing and security

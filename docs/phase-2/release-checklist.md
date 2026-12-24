@@ -11,7 +11,7 @@ publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this rele
 |---|---|
 | Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registers seven MCP tools, returns 404 for `send_whatsapp` and rejects experimental frames and searches. The separate `experimental_whatsapp` race suite also passed. |
 | Gateway: linux/amd64 under emulation on Apple silicon | The race-tested runtime built and reported `1.0.0-rc.1`. An OpenSSL 3.6.3 client verified HTTPS and the authenticated API before and after restart. LibreSSL clients failed the TLS handshake under emulation (see below). |
-| Gateway: earlier `govulncheck` v1.11.0 | No findings in that run. Recheck the publishing revision in CI. |
+| Gateway: earlier `govulncheck` v1.11.0 | No findings in that run. Review dependencies locally before release. |
 | Gateway image: earlier Trivy 0.58.1 scan | Go binary: 0 findings. Debian bookworm base: 229 OS findings, none with a fix available at scan time (11 HIGH; 1 CRITICAL, zlib CVE-2023-45853 in minizip). Review the actual tagged image before deployment. |
 | [Webhooks](webhooks.md) | Isolated HTTPS receiver and simulated WebSocket phone: signature verification, history and duplicate suppression, four send states, independent receivers, retry after a 503 across a gateway restart, removal and revocation. Portal controls exercised at desktop and mobile widths with fixture responses. No public receiver or carrier traffic. |
 | `./setup.sh` | Docker Desktop on macOS: new encrypted store, local TLS, MFA enrollment, repeat setup without changing keys or enrolled owner. Domain mode exercised on loopback with Caddy's local CA, not public certificate issuance. Rerun on 2026-12-24 from a clean copy with the curl-free rc.1 image: the container became healthy through its built-in `healthcheck` and the owner setup token printed. |
@@ -24,7 +24,7 @@ publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this rele
 | Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3. A throwaway signer passed `apksigner` and `scripts/release/verify-apk.sh` with its independently recorded fingerprint. Wrong fingerprint, wrong version and a debug APK were rejected. Partial signing configuration fails the build. |
 | Release APK contents | Checked manifest, resources and DEX. SMS components present; no cleartext, backup, development CA override, WhatsApp package query, wake lock, notification listener, Accessibility service or experimental implementation classes. |
 | Signed APK installation | The same temporary-key APK from `702eb39` installed on Android 16 and 17 emulators. On both, the installed SHA-256 matched the input, the app rejected the private test CA and no phone registered. This negative test does not exercise successful pairing. |
-| CI and release workflows | `actionlint` and `shellcheck --severity=warning` pass locally. Not yet run on GitHub. |
+| Local release scripts | `shellcheck --severity=warning` passed. The APK and gateway checks run locally; publication is manual. |
 | Security review | An AI-agent review of the gateway, portal, pairing and Android client found no critical, high or medium issues. Low findings: the pairing limit was shared by all clients behind a proxy (fixed) and the portal sign-in limit is owner-wide (accepted; see limitations). This is not a penetration test. |
 
 Reproduce:
@@ -134,8 +134,8 @@ check, but macOS curl (LibreSSL 3.3.6) reported `bad decrypt` and Python
 independent Go 1.27.5 `http.ListenAndServeTLS` server under the same emulation.
 The same clients worked against the native arm64 gateway. This does not
 establish how a native amd64 host behaves. Use the native image for your
-host. The release workflow now requires external HTTPS and authenticated API
-checks for both image digests on their respective native runners.
+host. Run the [local gateway check](../RELEASING.md#local-checks) on native
+hardware before claiming support for an architecture.
 
 ## Not verified
 
@@ -145,7 +145,7 @@ checks for both image digests on their respective native runners.
 - **A kill during a send.** `kill -9` of the idle app recovers on every emulator. The Surface Duo's mid-send crash tests used `am crash`, which leaves the process blocked on a dialog instead of dying. A true `SIGKILL` or out-of-memory kill mid-send was not tested.
 - **Inbound text from a second handset.** In a separate two-emulator trial, the sender reported delivery but the peer inbox had no matching SMS. The matrix tests inbound sync by injecting SMS independently.
 - **Instrumented coverage.** Only one instrumented test exists; the sync engine, service and UI have JVM tests, the emulator harness and manual device runs.
-- **CI on GitHub.** Hosted workflows, native linux/amd64 interoperability, image publication and provenance attestations haven't run yet.
+- **Native linux/amd64.** External HTTPS and authenticated API access still need confirmation on an amd64 host.
 - **Penetration test.** Only the agent review above.
 - **Development experiment only.** WhatsApp on locked phones, non-English installations, other versions, long messages, sustained volume and sideloaded notification or Accessibility permissions remain unverified. See [debug-only limitations](../../android-app/README.md#debug-only-whatsapp-limitations).
 
@@ -167,12 +167,12 @@ checks for both image digests on their respective native runners.
 
 ## Owner steps before a release
 
-1. Confirm `mrahmadt/handsetbridge` or update repository and image references. Review the source and history before making them public. Enable private vulnerability reporting, Dependabot and branch protection.
-2. [Create and back up the signing key](../RELEASING.md#one-time-setup). Configure the four Actions secrets and the `HB_RELEASE_CERT_SHA256` **variable**. Publish the certificate fingerprint in the README.
-3. Push the intended revision and confirm hosted CI passes. Review the release notes, carrier terms, privacy implications, trademark use and third-party notices.
-4. Tag `v1.0.0-rc.1` to create the draft. Verify its provenance, checksums, signing identity and gateway image digest. Review the image SBOM.
+1. Confirm `mrahmadt/handsetbridge` or update repository references. Review the source and history before making them public. Disable Actions in repository settings, enable private vulnerability reporting and protect `main`.
+2. [Create and back up the signing key](../RELEASING.md#one-time-setup). Configure signing locally and publish the certificate fingerprint in the README. Keep the key and passwords off GitHub.
+3. Run the [local checks](../RELEASING.md#local-checks) on the intended revision. Review the release notes, carrier terms, privacy implications, trademark use and third-party notices.
+4. [Package the signed APK locally](../RELEASING.md#cutting-a-release), tag the tested commit `v1.0.0-rc.1` and create the draft manually. Verify the downloaded APK, checksums and signing identity.
 5. Run the [signed APK checks](../RELEASING.md#signed-apk-checks) with a dedicated, publicly trusted HTTPS hostname. Install the same download on a physical test phone without adb. Confirm permission prompts, QR pairing, sync, an authorized send, receipt and reconnect.
-6. Publish as a **pre-release** only after these checks. Confirm users can download the APK and pull the GHCR image.
+6. Publish as a **pre-release** only after these checks. Confirm users can download the APK and build the gateway from the tagged source with `./setup.sh`.
 
 ## Before stable 1.0.0
 

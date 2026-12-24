@@ -1,9 +1,12 @@
 # Releasing HandsetBridge
 
+Build, test and sign on your own machine. Pushes, pull requests and tags
+don't start builds or publish anything. GitHub Releases hosts the files you
+upload manually. Users build the gateway from source with `./setup.sh`.
+
 The `1.0.0-rc.1` APK and gateway support SMS only. Keep the
-[experimental build](../gateway/README.md#experimental-build) out of release
-jobs. Check the [release checklist](phase-2/release-checklist.md) before
-publishing. Run commands from the repository root unless noted.
+[experimental build](../gateway/README.md#experimental-build) separate.
+Run commands from the repository root unless noted.
 
 ## One-time setup
 
@@ -20,26 +23,20 @@ publishing. Run commands from the repository root unless noted.
    signed with this key. If the key is lost, users can't upgrade; if it leaks,
    someone else can publish updates.
 
-2. **Add the Actions secrets** (Settings → Secrets and variables → Actions),
-   using the commands the script prints:
-   `HB_RELEASE_KEYSTORE_BASE64`, `HB_RELEASE_STORE_PASSWORD`,
-   `HB_RELEASE_KEY_ALIAS`, `HB_RELEASE_KEY_PASSWORD`. The generated PKCS12
-   key uses the store password for both password entries.
+2. **Keep signing local.** Never upload the keystore or its passwords. The
+   generated PKCS12 key uses the store password for both password entries.
+   Set `HB_RELEASE_CERT_SHA256` from the trusted key record (64 hex digits,
+   optional colons, no `SHA-256:` label), not from the APK being verified.
 
-   Under **Variables**, set `HB_RELEASE_CERT_SHA256` to the SHA-256 fingerprint
-   recorded when you created the key (64 hex digits, optional colons, no
-   `SHA-256:` label). This is public. Do not copy it from the APK being
-   verified. The release workflow fails on a missing or mismatched fingerprint.
+3. When creating the repository, select **Settings → Actions → General →
+   Disable actions** to prevent even a future branch or pull request from
+   running a workflow. Enable private vulnerability reporting and protect
+   `main` without requiring hosted checks.
 
-3. **Repository settings:** enable private vulnerability reporting
-   (Security → Settings), Dependabot alerts and security updates, and
-   CodeQL default setup. Protect `main` (require the CI checks). After the
-   first release, make the `handsetbridge-gateway` package public and link it
-   to the repository in its GHCR package settings.
+## Local signing configuration
 
-## Local signed build (optional)
-
-Put the values in the gitignored `android-app/release-signing.properties`:
+On the signing machine, put the values in the gitignored
+`android-app/release-signing.properties` and restrict it to your user:
 
 ```properties
 storeFile=/absolute/path/handsetbridge-release.jks
@@ -51,55 +48,74 @@ keyPassword=...
 Alternatively, export `HB_RELEASE_STORE_FILE`, `HB_RELEASE_STORE_PASSWORD`,
 `HB_RELEASE_KEY_ALIAS` and `HB_RELEASE_KEY_PASSWORD`. Without any of them,
 `assembleRelease` produces an unsigned APK. A partial configuration fails the
-build. Then:
+build. Replace the placeholder below with the recorded public fingerprint:
 
 ```sh
 export HB_RELEASE_CERT_SHA256='OWNER_CERTIFICATE_FINGERPRINT'
-(cd android-app && ./gradlew assembleRelease)
-scripts/release/verify-apk.sh android-app/app/build/outputs/apk/release/app-release.apk 1.0.0-rc.1
 ```
 
-Replace `OWNER_CERTIFICATE_FINGERPRINT` with the value from your trusted
-key record. Without it the standalone verifier checks the signature and
-packaging but can't confirm the owner's identity.
+## Local checks
+
+Use Docker, OpenSSL, curl, jq, Python 3, JDK 17 and the Android SDK
+(platform 37 and build tools). Packaging also needs `shasum`. These checks
+need no signing key or GitHub account. The gateway test target runs the SQLCipher race tests and
+`go vet`. Run the native image check on each architecture you claim to support.
+
+```sh
+set -eu
+version=1.0.0-rc.1
+GATEWAY_IMAGE="handsetbridge-gateway:$version"
+docker build --target test -t handsetbridge-gateway:test gateway
+docker run --rm --network none handsetbridge-gateway:test \
+  go test -race -tags 'libsqlite3 sqlite_omit_load_extension experimental_whatsapp' -count=1 ./...
+docker build --target runtime --build-arg VERSION="$version" -t "$GATEWAY_IMAGE" gateway
+scripts/release/verify-gateway.sh "$GATEWAY_IMAGE" "$version"
+(cd android-app && ./gradlew testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleRelease)
+docker run --rm --network none -v "$PWD:/mnt:ro" koalaman/shellcheck:stable \
+  --severity=warning setup.sh scripts/*.sh scripts/release/*.sh
+python3 -m py_compile scripts/*.py scripts/e2e/*.py
+```
+
+The gateway check creates an encrypted test store, checks HTTPS and the
+authenticated API on loopback, then removes the test container and store.
+The in-container health check alone doesn't establish that clients can connect.
 
 ## Cutting a release
 
-1. Update `versionName` and increase `versionCode` in
-   `android-app/app/build.gradle.kts`. The tag must equal `v<versionName>`.
-2. Move the **Unreleased** notes in `CHANGELOG.md` to a new
-   `## [<version>] - <date>` section and update the compare links.
-3. Run the checks:
-   - `docker build --target test gateway`
-   - `(cd android-app && ./gradlew testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleRelease)`
-   - the emulator matrix (below)
-   - a device check on at least one physical phone
-4. Commit and push the intended revision to `main`. Wait for hosted CI on
-   that commit. CI checks both gateway builds and tests release packaging
-   with a disposable signer, without the owner's secrets. Then tag the same
-   commit and push the tag:
+Update `versionName` and increase `versionCode` in `android-app/app/build.gradle.kts`.
+Move the unreleased notes to `## [<version>] - <date>` in `CHANGELOG.md`,
+update its compare links and review `THIRD_PARTY_NOTICES.md`. Commit the
+intended changes. Use a clean checkout of that commit for the [local checks](#local-checks)
+and [emulator matrix](#emulator-matrix). Substitute the release version
+throughout. Configure local signing before packaging.
 
-   ```sh
-   git tag -s v1.0.0-rc.1 -m "HandsetBridge 1.0.0-rc.1"   # or -a if you don't sign tags
-   git push origin v1.0.0-rc.1
-   ```
+```sh
+set -eu
+version=1.0.0-rc.1
+export HB_RELEASE_CERT_SHA256="${HB_RELEASE_CERT_SHA256:?Set the trusted owner fingerprint}"
+test "$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android-app/app/build.gradle.kts)" = "$version"
+grep -Fq "## [$version] - " CHANGELOG.md
+(cd android-app && ./gradlew :app:clean :app:assembleRelease)
+signed=android-app/app/build/outputs/apk/release/app-release.apk
+scripts/release/verify-apk.sh "$signed" "$version"
+dist=$(mktemp -d)
+cp "$signed" "$dist/HandsetBridge-$version.apk"
+cp THIRD_PARTY_NOTICES.md "$dist/"
+(cd "$dist" && shasum -a 256 "HandsetBridge-$version.apk" THIRD_PARTY_NOTICES.md > SHA256SUMS)
+echo "Release files: $dist"
+git rev-parse HEAD
+```
 
-5. The **Release** workflow:
-   - checks that the tag, `versionName` and `CHANGELOG.md` agree;
-   - builds and tests the gateway natively on amd64 and arm64;
-   - uploads per-platform images with SBOMs and provenance, then checks
-     each digest on its native runner with an external HTTPS client;
-   - builds and verifies the signed APK, adds checksums and provenance;
-   - publishes the multi-arch `ghcr.io/<owner>/handsetbridge-gateway:<version>`
-     tag only after APK verification;
-   - creates a **draft** GitHub release.
+Tag that exact commit `v1.0.0-rc.1` and push the tag when ready. In
+**Releases → Draft a new release**, select the tag, mark it as a pre-release,
+and include the changelog notes and signing fingerprint. Attach only the APK,
+`THIRD_PARTY_NOTICES.md` and `SHA256SUMS`. Save the draft.
 
-   Pre-release versions (with a `-`) are marked as pre-releases and don't
-   move the `major.minor` image tag.
-6. The GitHub release is a draft, but the GHCR tag already exists. Verify
-   the draft APK, run both signed APK checks below and try the downloaded
-   file on a physical phone before publishing. Don't promote an RC to stable
-   without the [remaining device and soak checks](phase-2/release-checklist.md#before-stable-100).
+Download the files again. [Verify the draft APK](#verify-the-draft-apk) and
+complete the [signed APK checks](#signed-apk-checks) and the
+[release checklist](phase-2/release-checklist.md) before publishing manually.
+Don't promote an RC to stable without the
+[remaining device and soak checks](phase-2/release-checklist.md#before-stable-100).
 
 ## Emulator matrix
 
@@ -131,46 +147,40 @@ another handset received a message.
 ## Verify the draft APK
 
 Put `HandsetBridge-1.0.0-rc.1.apk`, `THIRD_PARTY_NOTICES.md` and `SHA256SUMS`
-from the same draft in a separate directory. Set `dist` to its absolute path,
-substitute the actual repository name if different, and export the owner
-fingerprint as above. Use the exact `ghcr.io/...@sha256:...` image reference
-in the draft for `GATEWAY_IMAGE`. Authenticate to GHCR first if it's private.
+from the same release in a separate directory. Set `downloads` to its absolute
+path and export the independently published owner fingerprint as above.
+Verification needs the Android SDK build tools and Python 3, not the private key.
 
 ```sh
 set -e
-: "${dist:?Set the draft download directory}"
-: "${HB_RELEASE_CERT_SHA256:?Set the independently recorded owner fingerprint}"
-: "${GATEWAY_IMAGE:?Set the gateway image by digest}"
+: "${downloads:?Set the download directory}"
+export HB_RELEASE_CERT_SHA256="${HB_RELEASE_CERT_SHA256:?Set the independently recorded owner fingerprint}"
 version=1.0.0-rc.1
-apk="$dist/HandsetBridge-$version.apk"
-(cd "$dist" && shasum -a 256 -c SHA256SUMS)
-gh attestation verify "$apk" --repo mrahmadt/handsetbridge
+apk="$downloads/HandsetBridge-$version.apk"
+(cd "$downloads" && shasum -a 256 -c SHA256SUMS)
 scripts/release/verify-apk.sh "$apk" "$version"
-docker pull "$GATEWAY_IMAGE"
-bash scripts/release/verify-gateway.sh "$GATEWAY_IMAGE" "$version"
 ```
-
-Run the gateway check on native hardware with Docker, OpenSSL, curl and jq.
-It creates an encrypted test store, checks HTTPS and the authenticated API
-on loopback, and removes the test container and store. A passing in-container
-health check alone doesn't establish that other clients can connect.
 
 The verifier checks the signer, package and version, the SMS components and
 permissions, and the absence of the experimental services and development
-trust overrides. The following runs use the same shell variables. Neither
-rebuilds the APK nor installs a CA on Android. Both compare the installed
-APK hash with the verified file and check the gateway version.
+trust overrides. Maintainers should also compare the download with the
+original file using `cmp "$apk" "$dist/HandsetBridge-$version.apk"`.
 
 ## Signed APK checks
+
+Use the verified download and the local gateway image built from the same
+commit. Neither check rebuilds the APK nor installs a CA on Android. Both
+compare the installed APK hash with the verified file and check the gateway version.
 
 First confirm that the app **rejects** the local test CA. The expected result
 is one passing check, a failed TLS handshake and no registered phone:
 
 ```sh
+GATEWAY_IMAGE="handsetbridge-gateway:$version"
 image='system-images;android-36;google_apis;arm64-v8a'
 scripts/e2e/emulator_e2e.py --image "$image" --gateway-image "$GATEWAY_IMAGE" \
   --release-apk "$apk" --version "$version" --reject-private-ca \
-  --report "$dist/reject-api36.json"
+  --report "$downloads/reject-api36.json"
 ```
 
 Then test a **successful connection**. Use a dedicated test hostname you
@@ -205,7 +215,7 @@ off this proxy. Caddy forwards WebSocket upgrades on `/phone/ws`.
 ```sh
 scripts/e2e/emulator_e2e.py --image "$image" --gateway-image "$GATEWAY_IMAGE" \
   --release-apk "$apk" --version "$version" --release-origin https://sms-test.example.com \
-  --report "$dist/paired-api36.json"
+  --report "$downloads/paired-api36.json"
 ```
 
 Expect ten passing checks including history, single and multipart sends,

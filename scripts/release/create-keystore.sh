@@ -29,9 +29,8 @@ cat <<NEXT
 Next steps (see docs/RELEASING.md):
   * Local signed build: put storeFile, storePassword, keyAlias and keyPassword in
     android-app/release-signing.properties (gitignored) or HB_RELEASE_* variables.
-  * GitHub Actions secrets for the Release workflow:
-      base64 < "$out" | gh secret set HB_RELEASE_KEYSTORE_BASE64
-      gh secret set HB_RELEASE_STORE_PASSWORD
-      gh secret set HB_RELEASE_KEY_PASSWORD     # same as the store password for PKCS12
-      printf %s "$alias" | gh secret set HB_RELEASE_KEY_ALIAS
+  * Use the store password for both passwords. Keep the keystore and passwords
+    on your trusted machine and back them up offline.
+  * Set HB_RELEASE_CERT_SHA256 locally to the fingerprint above (without the
+    SHA-256: label) when verifying the signed APK.
 NEXT

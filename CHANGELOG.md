@@ -66,12 +66,11 @@ before 1.0.0.
 
 ### Release engineering
 
-- GitHub Actions CI covers gateway race tests, `go vet`, `govulncheck` and an
-  image smoke test, plus Android unit tests, lint and builds.
-- A tag-driven release workflow checks the APK's signing certificate against
-  the owner's fingerprint and inspects packaged code, permissions and TLS
-  settings before publishing the multi-arch GHCR tag and drafting the release.
-  It generates image SBOMs, APK checksums and build provenance.
+- Builds, tests and signing run locally. The maintainer uploads the APK,
+  checksums and third-party notices manually.
+- Local verification checks the APK's signing certificate against the owner's
+  fingerprint, inspects packaged code, permissions and TLS settings, and
+  exercises the gateway's HTTPS and authenticated API.
 - An emulator end-to-end harness (`scripts/e2e/emulator_e2e.py`) runs on
   disposable Android 12–17 AVDs. It can also install an unmodified signed
   APK and compare its installed SHA-256 with the input file.
