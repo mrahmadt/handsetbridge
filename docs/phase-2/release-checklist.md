@@ -1,9 +1,9 @@
 # Release checklist
 
-**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The local
-application snapshot was `32e5965` (2026-12-24). The owner-signed download
-still needs a successful pairing and send over publicly trusted HTTPS.
-The separate WhatsApp experiment isn't part of this release.
+**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The Android
+candidate is `702eb39` (2026-12-24). Its gateway is unchanged from `32e5965`.
+The owner-signed download still needs a successful pairing and send over
+publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this release.
 
 ## Verified automatically
 
@@ -17,12 +17,13 @@ The separate WhatsApp experiment isn't part of this release.
 | `./setup.sh` | Docker Desktop on macOS: new encrypted store, local TLS, MFA enrollment, repeat setup without changing keys or enrolled owner. Domain mode exercised on loopback with Caddy's local CA, not public certificate issuance. Rerun on 2026-12-24 from a clean copy with the curl-free rc.1 image: the container became healthy through its built-in `healthcheck` and the owner setup token printed. |
 | Owner portal and JSON API | Local HTTPS Compose deployment, headless Chrome at desktop and mobile widths, simulated dual-SIM WebSocket phone. Checked MFA enrollment and sign-in, pairing, single-SIM API results, permission changes, rotation, revocation, offline status and sign-out. No carrier traffic. |
 | Clean gateway image | `handsetbridge-gateway 1.0.0-rc.1`. Isolated Compose run with a separate image name and loopback ports: encrypted initialization, native health checks, private portal, owner setup token, public root 404 and unchanged key on rerun. |
-| Android: JVM and lint | Clean snapshot: 167 debug and 155 release tests passed. Lint: 0 errors and 15 warnings per variant. A separate working-tree run including experimental edits passed 168 debug and 155 release tests, with 18 debug and 15 release warnings. |
+| Android: JVM and lint | `702eb39`: 168 debug and 156 release tests passed, with 15 lint warnings per variant. The separate working tree including experimental edits passed 171 debug and 156 release tests, with 18 lint warnings per variant offline. Neither build had lint errors. |
+| Typed pairing link | Android 17 debug emulator: entering a gateway link in stages kept the input intact until the last code character. The app filled in the URL and all 65 code characters. No registration before **Pair phone**; one online device after confirmation and Nearby devices permission. |
 | In-app QR pairing | Android 16 emulator with a virtual camera and isolated gateway: camera denial and manual fallback, Back, rejection of an authenticator QR, portal QR autofill, no registration until confirmation, then online. No SMS permissions granted. Physical camera scanning remains unverified. |
 | Android: instrumented test (`androidTest`, 1 test: Keystore-encrypted credential round trip) | Passes on the Surface Duo (run with `am instrument`) and, through `connectedDebugAndroidTest`, on all six emulators below. |
 | Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3. A throwaway signer passed `apksigner` and `scripts/release/verify-apk.sh` with its independently recorded fingerprint. Wrong fingerprint, wrong version and a debug APK were rejected. Partial signing configuration fails the build. |
 | Release APK contents | Checked manifest, resources and DEX. SMS components present; no cleartext, backup, development CA override, WhatsApp package query, wake lock, notification listener, Accessibility service or experimental implementation classes. |
-| Signed APK installation | The same temporary-key APK installed on Android 16 and 17 emulators. On both, the installed SHA-256 matched the input, the app rejected the private test CA and no phone registered. This negative test does not exercise successful pairing. |
+| Signed APK installation | The same temporary-key APK from `702eb39` installed on Android 16 and 17 emulators. On both, the installed SHA-256 matched the input, the app rejected the private test CA and no phone registered. This negative test does not exercise successful pairing. |
 | CI and release workflows | `actionlint` and `shellcheck --severity=warning` pass locally. Not yet run on GitHub. |
 | Security review | An AI-agent review of the gateway, portal, pairing and Android client found no critical, high or medium issues. Low findings: the pairing limit was shared by all clients behind a proxy (fixed) and the portal sign-in limit is owner-wide (accepted; see limitations). This is not a penetration test. |
 
@@ -61,10 +62,11 @@ Android 12, 14 and 15 ran before the Android 17 permission changes.
 
 After separating the release builds, Android 16 and 17 each passed all 11
 debug checks without instrumentation against the SMS-only gateway. Android
-16 used the clean snapshot. Android 17 used the working tree with the
-experiment switched off. Both used a private CA and simulated modems.
+16 used `32e5965`. Android 17 used the working tree with the experiment
+switched off and passed all 11 again after the typed-link fix with the
+latest experimental edits present. Both used a private CA and simulated modems.
 
-The Android 17 run also enrolled an owner with MFA and configured an isolated
+The earlier Android 17 run also enrolled an owner with MFA and configured an isolated
 HTTPS webhook receiver through the private portal API. The receiver verified
 signatures, timestamps and event IDs for one test event, five incoming SMS
 (including one received offline) and 16 status events. Each of four sends
