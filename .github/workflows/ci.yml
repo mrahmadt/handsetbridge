@@ -39,40 +39,7 @@ jobs:
         run: docker build --target runtime --build-arg VERSION=ci -t handsetbridge-gateway:ci gateway
 
       - name: Smoke test the image
-        run: |
-          set -eu
-          work=$(mktemp -d)
-          mkdir -p "$work/data" "$work/secrets"
-          HB_DEV_CA_DIR="$work/ca" HB_TLS_DIR="$work/tls" HB_APP_CA_OUT="$work/app-ca.crt" \
-            sh scripts/make-dev-tls.sh localhost
-          mounts=(-v "$work/data:/data" -v "$work/secrets:/secrets" -v "$work/tls:/tls:ro")
-          user="$(id -u):$(id -g)"
-          docker run --rm --user "$user" --network none "${mounts[@]}" handsetbridge-gateway:ci \
-            init --db /data/gateway.db --key-file /secrets/db.key
-          docker run --rm --user "$user" --network none "${mounts[@]}" handsetbridge-gateway:ci \
-            create-api-key --db /data/gateway.db --key-file /secrets/db.key \
-            --client-name smoke --grants metadata --expires-in 1h > "$work/key.txt"
-          docker run -d --name hb-smoke --user "$user" --read-only --cap-drop ALL \
-            --security-opt no-new-privileges:true -p 127.0.0.1:8443:8443 "${mounts[@]}" handsetbridge-gateway:ci \
-            serve --db /data/gateway.db --key-file /secrets/db.key \
-            --tls-cert /tls/fullchain.pem --tls-key /tls/tls.key --listen 0.0.0.0:8443
-          for _ in $(seq 30); do
-            curl --fail --silent --cacert "$work/ca/ca.pem" https://localhost:8443/healthz >/dev/null && break
-            sleep 1
-          done
-          key=$(sed -n 's/^API key (shown once): //p' "$work/key.txt")
-          printf 'Authorization: Bearer %s\n' "$key" |
-            curl --fail-with-body --silent --show-error --cacert "$work/ca/ca.pem" --header @- \
-              --header 'Content-Type: application/json' --data '{}' \
-              https://localhost:8443/api/v1/list_devices | tee "$work/devices.json"
-          grep -q '"items":\[\]' "$work/devices.json"
-          docker exec hb-smoke handsetbridge-gateway healthcheck
-          test "$(docker run --rm handsetbridge-gateway:ci version)" = "handsetbridge-gateway ci"
-          docker run --rm --entrypoint test handsetbridge-gateway:ci -s /usr/share/licenses/handsetbridge-gateway/sqlcipher/LICENSE.md
-
-      - name: Gateway logs
-        if: always()
-        run: docker logs hb-smoke 2>&1 | tail -50 || true
+        run: bash scripts/release/verify-gateway.sh handsetbridge-gateway:ci ci
 
   android:
     name: Android (unit tests, lint, debug + release build)

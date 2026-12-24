@@ -91,6 +91,11 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
+      - name: Verify HTTPS and authenticated API on the native runner
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: bash scripts/release/verify-gateway.sh "$IMAGE@$DIGEST" "$VERSION"
       - name: Export digest
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
