@@ -52,6 +52,7 @@ Material 3, `minSdk` 31, `compileSdk`/`targetSdk` 37.
 | Permission | Why |
 | --- | --- |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Gateway connection and reconnect on network changes. |
+| `ACCESS_LOCAL_NETWORK` (API 37+, runtime) | Android 17 blocks traffic to private addresses without it (shown as **Nearby devices**). Requested at pairing only when the gateway host resolves to a local address (RFC 1918, link-local, 100.64/10, IPv6 ULA, or `.local`). |
 | `CAMERA` (runtime, optional) | Only requested when you tap **Scan pairing QR code**. Cancel or deny access to use the link or manual entry instead. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` | The connection service (`foregroundServiceType="remoteMessaging"`). |
 | `RECEIVE_BOOT_COMPLETED` | Restart the service after reboot or app update. |
@@ -66,7 +67,12 @@ Material 3, `minSdk` 31, `compileSdk`/`targetSdk` 37.
 
 The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, contacts or
 screen recording. Each runtime permission is explained in the app before the
-system dialog appears. Notification access and Accessibility are granted in
+system dialog appears. On Android 15 and later, Android blocks `READ_SMS` and
+`SEND_SMS` for an app installed from a downloaded file until the owner taps
+**⋮ → Allow restricted settings** in its app info; that menu item appears only
+after the app has asked once. The app's permission dialog explains this when
+Android refuses. Verified on Android 15 and 17 emulators; Android 13 grants SMS
+normally. Notification access and Accessibility are granted in
 Android Settings, only after the user turns on WhatsApp in the app.
 
 ## Send safety

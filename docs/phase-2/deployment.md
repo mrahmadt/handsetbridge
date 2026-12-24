@@ -11,8 +11,8 @@ or [connect an app](#6-connect-an-app). For custom deployments, see the
 [manual installation](#manual-installation), [gateway guide](../../gateway/README.md)
 and [wire protocol](protocol.md).
 
-> **Status: beta.** The gateway and Android client are implemented and tested
-> with synthetic data and one physical phone. Read
+> **Status: 1.0.0-rc.1 (release candidate).** Tested on one physical phone
+> (Android 12) and on Android 12–17 emulators. Read
 > [`release-checklist.md`](release-checklist.md) for what is not yet verified
 > before you rely on it for anything important.
 
@@ -190,13 +190,14 @@ For a restored database, replace `/data/gateway.db` with its active path.
 `HandsetBridge-<version>.apk` from
 [GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases). Check it
 against `SHA256SUMS` or with `scripts/release/verify-apk.sh` on a computer.
-Open it and allow your browser or file manager to install unknown apps. The
-release app accepts only publicly trusted certificates, such as the one
-`--domain` obtains. Android 13 and later may block SMS permissions for a
-sideloaded app. If so, open **Settings → Apps → HandsetBridge**, choose
-**⋮ → Allow restricted settings** and grant the permission again. Updates
-install over the previous version because every release is signed with the
-same key.
+Open it and allow your browser or file manager to install unknown apps. If
+Google Play Protect shows **App scan recommended**, choose **Scan app** or
+**More details → Install without scanning**. The release app accepts only
+publicly trusted certificates, such as the one `--domain` obtains. On Android
+15 and later, SMS access needs one extra step for an app installed this way;
+see [Choose permissions](#choose-permissions-and-verify-the-connection).
+Updates install over the previous version because every release is signed
+with the same key.
 
 **Debug build (private Wi-Fi trial or development).** For a local Wi-Fi trial, [prepare the debug certificate and LAN address](#trying-it-without-a-domain-debug-build)
 **before** building. A phone's `localhost` points to the phone itself. For a
@@ -204,8 +205,8 @@ public gateway, use its HTTPS domain and skip the LAN changes.
 
 On the phone, enable **USB debugging** in **Developer options**. Connect it
 by USB to the computer with the Android SDK and approve the connection on the
-phone. From the project root on that computer, build the beta and find the
-phone's serial:
+phone. From the project root on that computer, build the debug APK and find
+the phone's serial:
 
 ```sh
 (cd android-app && ./gradlew assembleDebug)
@@ -248,7 +249,10 @@ invalidates all unused codes without disconnecting paired phones.
 3. Check that the URL matches your gateway. Set **Device name** and choose
    **History to sync (days)**. The default is 90.
 4. Tap **Pair phone** to connect. Scanning alone doesn't register the phone
-   or grant SMS permissions.
+   or grant SMS permissions. On Android 17, if the gateway address is on your
+   home or office network (for example `192.168.1.50`, or a hostname that
+   resolves to one), Android asks to allow **Nearby devices**. Allow it, or
+   the phone can't reach the gateway.
 
 If the portal is on the same phone or you prefer not to use the camera, select
 **Copy link** in the portal and paste it into **Pairing link (optional)**.
@@ -268,6 +272,19 @@ Your usual SMS app stays the default.
 | **Run in the background** | Exempt the app from battery optimization if Android suspends the connection. |
 | **Status notification** | On Android 13+, show connection status in notifications. |
 | **Send messages** | Grant only if you intend to send through the phone. Remote sending is off by default. |
+| **Local network** | Android 17+ only, shown as **Nearby devices** in Android. Needed only when the gateway has a local network address. |
+
+**Android 15 and later, installed from a downloaded APK.** Android refuses SMS
+access at first and shows **App was denied access to SMS**. Allow it once:
+
+1. In HandsetBridge, tap **Allow** next to **Read messages**, then
+   **Continue**. Close Android's message.
+2. Open **Settings → Apps → HandsetBridge**, tap **⋮** (top right) and choose
+   **Allow restricted settings**. The ⋮ menu appears only after step 1.
+3. Back in HandsetBridge, tap **Open settings** next to **Read messages**,
+   then **Permissions → SMS → Allow**. This covers **Send messages** too.
+
+Android 12 to 14 grant SMS access normally, and an `adb install` is exempt.
 
 1. Check for **Connected** on Android. If you enabled sync, wait for
    **Messages are up to date.**
@@ -292,10 +309,10 @@ needs it ([Give an app access](#give-an-app-access)). Read the
 [known limitations](../../android-app/README.md#known-limitations) first.
 
 If Android shows **Re-pair required**, unpair on the phone and generate a new
-code. If a sideloaded app on Android 13+ cannot request SMS permissions or turn
-on notification access or the accessibility service, check its app info menu
-for **Allow restricted settings** (Android 15 asks for an extra confirmation).
-This varies by device and hasn't been verified in the
+code. If a sideloaded app on Android 13+ cannot turn on notification access
+or the accessibility service for WhatsApp, check its app info menu for
+**Allow restricted settings** (Android 15 asks for an extra confirmation).
+For WhatsApp this varies by device and hasn't been verified in the
 [release checklist](release-checklist.md).
 
 ### Give an app access

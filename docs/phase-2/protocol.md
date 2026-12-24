@@ -33,7 +33,7 @@ pins the exact wire format. Where they disagree, this file wins for v1.
 ### `hello` (first frame on every connection)
 
 ```json
-{"v":1,"type":"hello","stream_id":"<uuid>","app_version":"0.2.0","android_sdk":32,
+{"v":1,"type":"hello","stream_id":"<uuid>","app_version":"1.0.0-rc.1","android_sdk":32,
  "clock":"2026-12-23T04:00:00Z","sending_enabled":false,"backfill_pending":true,
  "sims":[{"key":"<=128 chars","slot":0,"subscription_id":1,"carrier":"stc ksa","display_name":"SIM 1"}],
  "known_commands":["<uuid>"],

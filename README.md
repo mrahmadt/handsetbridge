@@ -106,17 +106,30 @@ release app accepts only publicly trusted HTTPS certificates), and an
 3. **Install the Android app.** Download `HandsetBridge-<version>.apk` from
    [Releases](https://github.com/mrahmadt/handsetbridge/releases) and
    [verify it](#verify-the-download). Open it on the phone and allow your
-   browser or file manager to install unknown apps. If Android blocks the SMS
-   permissions, open **Settings → Apps → HandsetBridge → ⋮ → Allow restricted
-   settings** (on some devices, "Allow restricted settings" appears only after
-   the first blocked attempt).
+   browser or file manager to install unknown apps. If Google Play Protect
+   shows **App scan recommended**, choose **Scan app**, or **More details →
+   Install without scanning**.
 
 4. **Pair the phone.** In the portal, choose **Phones → Pair phone**, then in
-   the app tap **Scan pairing QR code**, scan it and tap **Pair phone**. Grant
-   the permissions you need.
-   To send, turn on **Allow remote sending** in the app.
+   the app tap **Scan pairing QR code**, scan it and tap **Pair phone**. On
+   Android 17, if the gateway has a home or office network address, allow
+   **Nearby devices** when asked.
 
-5. **Connect an agent or app.** In the portal, choose **Apps → Add app**, pick
+5. **Grant the permissions** on the app's dashboard. On **Android 15 and
+   later**, Android refuses SMS access to an app installed from a downloaded
+   file ("App was denied access to SMS") until you allow it once:
+   1. In HandsetBridge, tap **Allow** next to **Read messages**, then
+      **Continue**. Android refuses; close its message.
+   2. Open **Settings → Apps → HandsetBridge**, tap **⋮** (top right) and
+      choose **Allow restricted settings**. The ⋮ menu appears only after
+      step 1.
+   3. Back in HandsetBridge, tap **Open settings** next to **Read messages**
+      and allow **SMS**.
+
+   Android 12 to 14 grant SMS access normally. To send, turn on **Allow remote
+   sending** in the app.
+
+6. **Connect an agent or app.** In the portal, choose **Apps → Add app**, pick
    its grants and phones, and copy the key (it is shown only once). For an MCP
    client that supports remote Streamable HTTP servers (the exact configuration
    format depends on the client):
@@ -160,7 +173,10 @@ with a different key.
 | Environment | Android | Result |
 |---|---|---|
 | Microsoft Surface Duo (physical, real SIM and carrier) | 12 | Pairing, history sync, live inbound, sends with delivery reports, cancel/expiry, offline queue, crash recovery |
-| Emulator results | 12–17 | To be filled in by the emulator matrix |
+| Android Emulator, `default` system images | 12, 13, 14, 15 | All 12 harness checks pass |
+| Android Emulator, Google APIs image | 16 | All 12 harness checks pass |
+| Android Emulator, Google Play image | 17 | All 12 harness checks pass, including the Nearby devices prompt |
+| Android Emulator, installed from a downloaded file | 13, 15, 17 | 13: SMS granted normally. 15 and 17: SMS blocked until **Allow restricted settings**, then granted. 17 with Google Play: Play Protect asks to scan first |
 
 The [emulator harness](scripts/e2e/emulator_e2e.py) checks the following on a
 fresh virtual phone:

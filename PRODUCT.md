@@ -21,7 +21,7 @@ remains the default.
 ## Positioning
 
 The phone is a user-controlled sync agent and SMS executor, not an AI endpoint
-or a project-hosted service. The gateway is self-hosted. The beta has one
+or a project-hosted service. The gateway is self-hosted. The release has one
 owner, multiple individually authorized apps and multiple paired phones.
 
 ## Operating Context
@@ -50,7 +50,7 @@ message browsing, recipients or sending.
   service that only see WhatsApp. It is not the WhatsApp Business API and can put
   the WhatsApp account at risk under WhatsApp's terms.
 - SMS send and unattended dispatch require explicit authorization and safeguards.
-- Current production Android app (beta): pairs, syncs history and live messages,
+- Current Android app (1.0.0-rc.1): pairs, syncs history and live messages,
   reports SIMs, and executes remote sends only after the owner turns on "Allow
   remote sending" on the phone. A phone-side hourly cap and a pause switch apply.
 
