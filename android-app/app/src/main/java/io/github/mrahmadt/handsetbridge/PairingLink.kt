@@ -8,6 +8,11 @@ data class PairingLink(val origin: String, val code: String) {
     override fun toString(): String = "PairingLink(origin=$origin, code=[REDACTED])"
 
     companion object {
+        // A partial code is already a valid URI. Only consume an edit once the
+        // gateway's full v1 code (32 bytes, unpadded base64url) has arrived.
+        internal fun parseInput(input: String): PairingLink? =
+            parse(input)?.takeIf { GATEWAY_CODE.matches(it.code) }
+
         fun parse(input: String?): PairingLink? {
             val trimmed = input?.trim()?.trim('"', '\'', '<', '>') ?: return null
             if (trimmed.isEmpty() || trimmed.length > MAX_LINK_CHARS) return null
@@ -49,5 +54,6 @@ data class PairingLink(val origin: String, val code: String) {
 
         private const val MAX_LINK_CHARS = 2048
         private val PAIRING_CODE = Regex("[A-Za-z0-9._+-]{1,$MAX_PAIRING_CODE_LENGTH}")
+        private val GATEWAY_CODE = Regex("handsetbridge_pair_v1\\.[A-Za-z0-9_-]{43}")
     }
 }

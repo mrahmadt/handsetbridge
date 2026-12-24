@@ -59,8 +59,8 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
         if (granted) viewModel.pair() else viewModel.onLocalNetworkDenied()
     }
 
-    fun prefill(raw: String): Boolean {
-        val parsed = PairingLink.parse(raw) ?: return false
+    fun prefill(parsed: PairingLink?): Boolean {
+        if (parsed == null) return false
         link = ""
         scanError = null
         viewModel.handleLink(parsed)
@@ -76,7 +76,7 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
                 scanError = "Camera unavailable. Try again or enter the pairing details below."
             },
             onScan = { raw ->
-                if (scanning && !prefill(raw)) {
+                if (scanning && !prefill(PairingLink.parse(raw))) {
                     scanError = "Use the QR code from Phones > Pair phone, not the authenticator code."
                 }
                 scanning = false
@@ -117,11 +117,14 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
                 value = link,
                 onValueChange = {
                     scanError = null
-                    if (!prefill(it)) link = it
+                    if (!prefill(PairingLink.parseInput(it))) link = it
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Pairing link (optional)") },
                 placeholder = { Text("Paste the link from the portal") },
+                supportingText = if (link.isNotBlank()) {
+                    { Text("Enter the full pairing link or clear it to enter the details below.") }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 singleLine = true,
                 enabled = !pairing,
@@ -172,7 +175,7 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !pairing,
+                enabled = !pairing && link.isBlank(),
             ) {
                 if (pairing) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

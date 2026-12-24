@@ -257,7 +257,9 @@ invalidates all unused codes without disconnecting paired phones.
 
 If the portal is on the same phone or you prefer not to use the camera, select
 **Copy link** in the portal and paste it into **Pairing link (optional)**.
-You can also enter the gateway address and the code below the QR manually.
+If you type the link, the app waits for the full code before filling in the
+details. Check the gateway address before tapping **Pair phone**. To enter
+the address and code manually, leave the link field empty.
 If the code expires, generate a new one in **Phones → Pair phone**.
 
 ### Choose permissions and verify the connection

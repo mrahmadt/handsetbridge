@@ -7,6 +7,21 @@ import org.junit.Test
 
 class PairingLinkTest {
     @Test
+    fun typingAPortalLinkDoesNotConsumeAnyPrefixOfTheCode() {
+        val code = "handsetbridge_pair_v1." + "aB0-_".repeat(8) + "xYQ"
+        val link = "handsetbridge://pair?origin=https%3A%2F%2Fg.example%3A8443&code=$code"
+
+        for (length in 0 until link.length) {
+            assertNull("Prefilled at length $length", PairingLink.parseInput(link.take(length)))
+        }
+        val expected = PairingLink("https://g.example:8443", code)
+        assertEquals(expected, PairingLink.parseInput(link))
+        assertEquals(expected, PairingLink.parseInput("  \"$link\"\n"))
+        assertNull(PairingLink.parseInput(link + "A"))
+        assertNull(PairingLink.parseInput(link.replace("https", "http")))
+    }
+
+    @Test
     fun parsesAnEncodedOriginAndCode() {
         val link = PairingLink.parse("handsetbridge://pair?origin=https%3A%2F%2Fgateway.example%3A8443&code=ab-CD_12")
 
