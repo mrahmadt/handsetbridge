@@ -144,7 +144,7 @@ func (v *Vault) SearchMessages(
 		!utf8.ValidString(filter.Query) || strings.ContainsRune(filter.Query, '\x00') ||
 		len(filter.DeviceID) > 128 || len(filter.Address) > 256 ||
 		filter.Direction != "" && filter.Direction != "incoming" && filter.Direction != "outgoing" ||
-		filter.Channel != "" && filter.Channel != channelSMS && filter.Channel != channelWhatsApp ||
+		filter.Channel != "" && filter.Channel != channelSMS && !(experimentalWhatsApp && filter.Channel == channelWhatsApp) ||
 		filter.SIMID != nil && len(*filter.SIMID) > 128 {
 		return MessagePage{}, codedError(errInvalidArgument, "invalid search filter")
 	}

@@ -73,7 +73,7 @@ func validateMessageChannel(phone DevicePrincipal, message PhoneMessage) error {
 			return errInvalidFrame
 		}
 	case channelWhatsApp:
-		if message.SIMID != deriveWhatsAppLineID(phone.UserID, phone.DeviceID) ||
+		if !experimentalWhatsApp || message.SIMID != deriveWhatsAppLineID(phone.UserID, phone.DeviceID) ||
 			!cleanText(message.ChatTitle, maxWhatsAppName) || !cleanText(message.SenderName, maxWhatsAppName) {
 			return errInvalidFrame
 		}

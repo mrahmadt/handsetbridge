@@ -106,7 +106,7 @@ func (hello helloFrame) validate() error {
 		}
 		keys[sim.Key] = true
 	}
-	if hello.WhatsApp != nil && hello.WhatsApp.Key != whatsAppLineKey {
+	if hello.WhatsApp != nil && (!experimentalWhatsApp || hello.WhatsApp.Key != whatsAppLineKey) {
 		return errInvalidFrame
 	}
 	known := make(map[string]bool, len(hello.KnownCommands))
@@ -311,8 +311,10 @@ func attachSIMs(ctx context.Context, queryer simQueryer, userID string, devices 
 		switch {
 		case device == nil:
 		case key == whatsAppLineKey:
-			device.WhatsApp = &DeviceWhatsApp{SIMID: sim.SIMID, Epoch: sim.Epoch, Active: sim.Active,
-				SendingEnabled: sim.Active && whatsAppSending}
+			if experimentalWhatsApp {
+				device.WhatsApp = &DeviceWhatsApp{SIMID: sim.SIMID, Epoch: sim.Epoch, Active: sim.Active,
+					SendingEnabled: sim.Active && whatsAppSending}
+			}
 		default:
 			device.SIMs = append(device.SIMs, sim)
 		}

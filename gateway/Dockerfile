@@ -30,9 +30,12 @@ RUN go test -race -tags 'libsqlite3 sqlite_omit_load_extension' -count=1 ./... &
 
 FROM test AS build
 ARG VERSION=dev
+ARG EXPERIMENTAL_WHATSAPP=false
 COPY --from=check /native/LICENSE.md /out/licenses/sqlcipher/LICENSE.md
 COPY --from=check /native/SQLITE_LICENSE.md /out/licenses/sqlite/SQLITE_LICENSE.md
-RUN go build -tags 'libsqlite3 sqlite_omit_load_extension' \
+RUN tags='libsqlite3 sqlite_omit_load_extension' \
+    && if [ "$EXPERIMENTAL_WHATSAPP" = true ]; then tags="$tags experimental_whatsapp"; fi \
+    && go build -tags "$tags" \
     -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/handsetbridge-gateway ./cmd/handsetbridge-gateway \
     && cp "$(go env GOROOT)/LICENSE" /out/licenses/go-LICENSE \
     && go list -tags 'libsqlite3 sqlite_omit_load_extension' -deps \

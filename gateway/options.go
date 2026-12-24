@@ -16,6 +16,7 @@ const (
 type HandlerOption func(*handlerConfig)
 
 type handlerConfig struct {
+	version       string
 	onHub         func(*phoneHub)
 	hub           hubConfig
 	pairAttempts  int
@@ -23,7 +24,12 @@ type handlerConfig struct {
 }
 
 func defaultHandlerConfig() handlerConfig {
-	return handlerConfig{hub: defaultHubConfig(), pairAttempts: defaultPairingAttempts, pairingWindow: defaultPairingWindow}
+	return handlerConfig{version: "dev", hub: defaultHubConfig(), pairAttempts: defaultPairingAttempts, pairingWindow: defaultPairingWindow}
+}
+
+// WithVersion reports the same build version during MCP initialization as the CLI.
+func WithVersion(version string) HandlerOption {
+	return func(c *handlerConfig) { c.version = version }
 }
 
 // WithMaxSendsPerHour sets the per-user hourly send budget. Values below one

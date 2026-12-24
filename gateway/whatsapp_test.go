@@ -1,3 +1,5 @@
+//go:build experimental_whatsapp
+
 package gateway
 
 import (

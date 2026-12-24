@@ -328,7 +328,7 @@ function editApp(app, selected) {
   }
   const meta = checkbox(actions, "List phones and message metadata", app ? app.grants.includes("metadata") : true);
   const bodies = checkbox(actions, "Read and search message content", app?.grants.includes("bodies"));
-  const send = checkbox(actions, "Request SMS and WhatsApp sends and track their status", app?.grants.includes("send"));
+  const send = checkbox(actions, "Request sends and track their status", app?.grants.includes("send"));
   const targets = el("fieldset");
   targets.append(el("legend", "Phone access"));
   const all = checkbox(targets, "All current and future phones and SIMs", app?.all_phones);
@@ -355,7 +355,10 @@ function editApp(app, selected) {
     choices.append(block);
   }
   if (!options.length) choices.append(el("p", "Pair a phone first to restrict access to individual phones or SIMs."));
-  targets.append(choices, el("small", "Whole-phone access includes future SIMs and history with no known SIM. Individual SIM access excludes both. WhatsApp is never included in all-phones or whole-phone access: select it for each phone."));
+  targets.append(choices, el("small", "Whole-phone access includes future SIMs and history with no known SIM. Individual SIM access excludes both."));
+  if (state.phones.some(phone => phone.whatsapp)) {
+    targets.append(el("small", "WhatsApp is never included in all-phones or whole-phone access: select it for each phone."));
+  }
   form.append(actions, targets);
   all.onchange = () => choices.hidden = all.checked;
   all.onchange();
@@ -409,7 +412,7 @@ function editWebhook(app, hook) {
   events.append(el("legend", "Events for this app"));
   const canRead = app.grants.includes("metadata");
   const canSend = app.grants.includes("send");
-  const incoming = checkbox(events, "Incoming SMS and granted WhatsApp messages", canRead && (hook?.incoming ?? true));
+  const incoming = checkbox(events, "Incoming messages", canRead && (hook?.incoming ?? true));
   const statuses = checkbox(events, "Status changes for this app’s sends", canSend && (hook?.statuses ?? true));
   incoming.disabled = !canRead;
   statuses.disabled = !canSend;

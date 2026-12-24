@@ -112,7 +112,7 @@ func (req SendRequest) channel() string {
 func (req SendRequest) validate() error {
 	whatsApp := req.channel() == channelWhatsApp
 	switch {
-	case req.channel() != channelSMS && !whatsApp:
+	case req.channel() != channelSMS && !(experimentalWhatsApp && whatsApp):
 		return codedError(errInvalidArgument, "channel is invalid")
 	case req.UserID == "" || req.ClientID == "":
 		return codedError(errInvalidArgument, "missing principal")

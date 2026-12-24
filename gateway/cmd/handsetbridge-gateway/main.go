@@ -524,7 +524,7 @@ func serve(args []string, stderr io.Writer) error {
 	defer vault.Close()
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	logger.Info("starting HandsetBridge gateway", "version", version)
-	options := []gateway.HandlerOption{gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx)}
+	options := []gateway.HandlerOption{gateway.WithVersion(version), gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx)}
 	var admin *gateway.Admin
 	if *adminAddress != "" {
 		admin = gateway.NewAdmin(vault)

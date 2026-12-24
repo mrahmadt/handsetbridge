@@ -88,7 +88,7 @@ type accessScope []AccessTarget
 // it, only a target naming its exact sim_id.
 func (scope accessScope) allows(deviceID, simID string) bool {
 	if isWhatsAppLine(simID) {
-		return slices.Contains(scope, AccessTarget{DeviceID: deviceID, SIMID: simID})
+		return experimentalWhatsApp && slices.Contains(scope, AccessTarget{DeviceID: deviceID, SIMID: simID})
 	}
 	if scope == nil {
 		return true
@@ -119,6 +119,9 @@ func (scope accessScope) constrainMessages(query string, args []any) (string, []
 	}
 	if len(scope) == 0 {
 		return query + ` AND 0`, args
+	}
+	if !experimentalWhatsApp {
+		query += ` AND m.channel='sms'`
 	}
 	clauses := make([]string, 0, len(scope))
 	for _, target := range scope {
