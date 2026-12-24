@@ -140,7 +140,7 @@ hardware before claiming support for an architecture.
 ## Not verified
 
 - **Other hardware.** Only one physical phone: a Surface Duo on Android 12. No physical Pixel, Samsung or other vendor, no Android 13+ hardware, no dual-SIM or eSIM phone, and no OEM battery manager. The emulators run stock Android, without vendor changes, real carriers or dual SIM.
-- **The final APK.** No permanent owner signature, physical download install, physical QR scan or successful end-to-end run of that APK against a publicly trusted certificate yet. Follow the [signed APK checks](../RELEASING.md#signed-apk-checks).
+- **The final APK.** The downloaded, owner-signed APK still needs a physical install, a physical QR scan and a successful end-to-end run against a publicly trusted certificate. Follow the [signed APK checks](../RELEASING.md#signed-apk-checks).
 - **Long-running behavior.** No multi-day soak, Doze, Wi-Fi to cellular switching, or gateway restart under load.
 - **A kill during a send.** `kill -9` of the idle app recovers on every emulator. The Surface Duo's mid-send crash tests used `am crash`, which leaves the process blocked on a dialog instead of dying. A true `SIGKILL` or out-of-memory kill mid-send was not tested.
 - **Inbound text from a second handset.** In a separate two-emulator trial, the sender reported delivery but the peer inbox had no matching SMS. The matrix tests inbound sync by injecting SMS independently.
@@ -168,7 +168,7 @@ hardware before claiming support for an architecture.
 ## Owner steps before a release
 
 1. Confirm `mrahmadt/handsetbridge` or update repository references. Review the source and history before making them public. Disable Actions in repository settings, enable private vulnerability reporting and protect `main`.
-2. [Create and back up the signing key](../RELEASING.md#one-time-setup). Configure signing locally and publish the certificate fingerprint in the README. Keep the key and passwords off GitHub.
+2. Confirm the [signing key and password are backed up offline](../RELEASING.md#one-time-setup). Use the existing key for every update and check its certificate against the [published fingerprint](../../README.md#verify-the-download). Keep the key and passwords off GitHub.
 3. Run the [local checks](../RELEASING.md#local-checks) on the intended revision. Review the release notes, carrier terms, privacy implications, trademark use and third-party notices.
 4. [Package the signed APK locally](../RELEASING.md#cutting-a-release), tag the tested commit `v1.0.0-rc.1` and create the draft manually. Verify the downloaded APK, checksums and signing identity.
 5. Run the [signed APK checks](../RELEASING.md#signed-apk-checks) with a dedicated, publicly trusted HTTPS hostname. Install the same download on a physical test phone without adb. Confirm permission prompts, QR pairing, sync, an authorized send, receipt and reconnect.

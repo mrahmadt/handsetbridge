@@ -163,9 +163,14 @@ operations and recovery, is in [Deploying HandsetBridge](docs/phase-2/deployment
 Download the APK, `THIRD_PARTY_NOTICES.md` and `SHA256SUMS` together. In the
 download directory, run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c SHA256SUMS`).
 
-The project signing certificate fingerprint is pending the first release.
+HandsetBridge Android signing certificate (SHA-256):
+
+```text
+36:C4:70:A3:29:4A:07:06:72:4F:08:57:15:1B:41:32:88:57:60:6A:03:07:86:6F:E7:40:E7:A7:94:F2:7A:D4
+```
+
 Before installing, [check the signer](docs/RELEASING.md#verify-the-draft-apk)
-against the independently published fingerprint. A checksum alone doesn't
+against this fingerprint. A checksum alone doesn't
 identify the signer. Android requires the same signing identity for updates.
 
 ## Compatibility
