@@ -391,7 +391,7 @@ private fun permissionSpecs(grants: Grants): List<PermissionSpec> = buildList {
             PermissionSpec(
                 LocalNetwork.PERMISSION, Need.RUNTIME, "Local network",
                 "Needed only if your gateway is on your home or office network.",
-                "Android blocks connections to devices on your local network unless you allow it. HandsetBridge " +
+                "Android blocks connections to your local network unless you allow Nearby devices. HandsetBridge " +
                     "uses this only to reach your own gateway when it has a local address.",
                 grants.localNetwork,
             ),

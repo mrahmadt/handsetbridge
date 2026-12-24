@@ -426,8 +426,15 @@ class Harness:
         pid = d.app_pid()
         if not pid:
             raise Failure("app process not running")
-        # run-as kills as the app's own UID, so it also works on Play Store images where adb cannot be root.
-        d.shell(f"run-as {PACKAGE} kill -9 {pid}")
+        # run-as kills as the app's own UID, which works on Play Store images where adb cannot be root.
+        # Older SELinux policy (Android 13) denies that signal, so fall back to root there.
+        d.shell(f"run-as {PACKAGE} kill -9 {pid}", check=False)
+        time.sleep(1)
+        if d.app_pid() == pid:
+            d.adb("root", check=False, timeout=60)
+            time.sleep(3)
+            d.adb("wait-for-device", timeout=60)
+            d.shell(f"kill -9 {pid}")
         started = time.monotonic()
         wait_for("service restarted and reconnected",
                  lambda: d.app_pid() not in ("", pid) and self.gateway.online(), 300, 3)

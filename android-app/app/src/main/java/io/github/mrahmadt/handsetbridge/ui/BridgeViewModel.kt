@@ -172,8 +172,8 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onLocalNetworkDenied() {
         graph.settings.markRequested(LocalNetwork.PERMISSION)
-        pairingError = "This gateway is on your local network, and Android blocks that until you allow it. Open " +
-            "Settings > Apps > HandsetBridge > Permissions, allow local network access, then tap Pair phone again."
+        pairingError = "This gateway is on your local network, which Android blocks until you allow Nearby devices. " +
+            "Tap Pair phone and choose Allow, or open Settings > Apps > HandsetBridge > Permissions > Nearby devices."
     }
 
     fun pair() {
