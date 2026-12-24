@@ -53,7 +53,6 @@ allowed phones/SIMs and send budgets, just like MCP.
 | `read_messages` | `metadata` | `conversation_id` | `after`, `before`, `cursor`, `limit` | Message page, oldest first |
 | `search_messages` | `metadata`, `bodies` | `query` | `device_id`, `sim_id`, `channel`, `address`, `direction`, `after`, `before`, `cursor`, `limit` | Message page, newest first |
 | `send_sms` | `send` | `device_id`, `sim_id`, `recipient`, `text`, `allow_queue` | `expires_at` (required when queueing), `idempotency_key`, `wait_ms` | Send command |
-| `send_whatsapp` | `send` | `device_id`, `recipient`, `text`, `allow_queue` | `expires_at` (required when queueing), `idempotency_key`, `wait_ms` | Send command |
 | `get_send_status` | `send` | `command_id` | None | Send command |
 | `cancel_send` | `send` | `command_id` | None | Send command |
 
@@ -76,7 +75,7 @@ POST /api/v1/search_messages
   SIM is unknown. A grant for a specific SIM does not include unknown SIMs.
   For `search_messages`, omit `sim_id` to search across authorized SIMs.
 * `query` is a nonblank literal full-text phrase (up to 512 characters), not
-  search syntax. `channel` is `sms` or `whatsapp`. `address` matches the exact
+  search syntax. Omit `channel` or set it to `sms`. `address` matches the exact
   original address. `direction` is
   `incoming` or `outgoing`. `after` is inclusive and `before` exclusive; both
   are RFC 3339 timestamps, and `after` must precede `before`.
@@ -88,15 +87,13 @@ POST /api/v1/search_messages
 * Device records include `device_id`, `name`, `online`, `sending_enabled`,
   `app_version`, `sync_state`, `last_sync_at`, `window_start` and `sims`.
   Each SIM has `sim_id`, `slot`, `carrier`, `display_name`, `epoch` and `active`.
-  `whatsapp` is `null` unless the key is granted that phone's WhatsApp line
-  ([WhatsApp](#whatsapp)).
+  The compatibility field `whatsapp` is `null` in the SMS release.
   A phone can be offline while the gateway still has synchronized messages.
 * Conversation records contain `conversation_id`, `message_count`,
   `unread_count` and `latest_message`. A message includes `message_id`,
   `device_id`, `sim_id` (possibly `null`), `conversation_id`,
   `address_original`, `direction`, `occurred_at`, `read`, `source`, `channel`
-  (`sms` or `whatsapp`) and `body_access`. WhatsApp messages can add
-  `chat_title` and, for other people's messages in a group, `sender_name`. With `bodies`, `body_access` is `granted` and `body` is
+  (`sms`) and `body_access`. With `bodies`, `body_access` is `granted` and `body` is
   included. Otherwise it is `not_granted` and `body` is omitted, including
   from `latest_message`. Search requires both grants even for match counts.
 
@@ -166,6 +163,11 @@ some or all parts may have been sent. Later reports can refine the outcome.
 
 ### WhatsApp
 
+**Experimental only.** This extension requires the [experimental gateway](../../gateway/README.md#experimental-build)
+and [debug app](../../android-app/README.md#whatsapp). The default gateway returns
+`404 NOT_FOUND` for `send_whatsapp` and `400 INVALID_ARGUMENT` for a
+`channel: "whatsapp"` search.
+
 When the phone's owner turns on WhatsApp in the Android app, the phone gets a
 WhatsApp line next to its SIMs. A key sees or uses it **only** when the owner
 granted that exact line in the portal. Keys for all phones or a whole phone do
@@ -176,7 +178,8 @@ not include WhatsApp, and a line grant does not include the phone's SMS.
   `"channel":"whatsapp"` in `search_messages`.
 * `address_original` is WhatsApp's chat ID, for example `…@lid` for a person or
   `…-…@g.us` for a group. A `@lid` ID does not reveal the phone number.
-  `chat_title` is the contact or group name the phone showed.
+  `chat_title` is the contact or group name the phone showed. `sender_name`
+  can identify the sender in a group.
 * Messages are captured from WhatsApp notifications only, starting when the
   owner turns the feature on; there is no history import. Muted chats, a chat
   open on the phone's screen, media files and messages the owner sends from
@@ -214,7 +217,7 @@ They do not echo request data, credentials or internal error details.
 | 404 | `NOT_FOUND` | Check operation, device, SIM or command ID. Out-of-scope commands are hidden, including commands created with a different key. |
 | 405 | `METHOD_NOT_ALLOWED` | Use POST, including for reads. |
 | 409 | `CONVERSATIONS_CHANGED` | Restart the conversation listing without a cursor. |
-| 409 | `DEVICE_OFFLINE`, `SENDING_PAUSED`, `SIM_UNAVAILABLE` | Check the phone connection, remote or WhatsApp sending switch, SIM or WhatsApp line. Do not silently queue or change SIM. |
+| 409 | `DEVICE_OFFLINE`, `SENDING_PAUSED`, `SIM_UNAVAILABLE` | Check the phone connection, remote sending switch and SIM. Do not silently queue or change SIM. |
 | 409 | `IDEMPOTENCY_CONFLICT`, `TOO_LATE` | Reconcile the original send or check status; cancellation may no longer be possible. |
 | 413 | `REQUEST_TOO_LARGE` | Keep the body within 256 KiB. |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Use uncompressed UTF-8 JSON with the correct content type. |

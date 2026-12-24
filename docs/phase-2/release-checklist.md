@@ -1,26 +1,28 @@
 # Release checklist
 
-Status of HandsetBridge **1.0.0-rc.1** (release candidate), as of 2026-12-24, including the opt-in WhatsApp feature. This lists
-what was verified and how, what was not, the known limitations, and the manual
-steps only the owner can do. Nothing here is a release approval.
+**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The local
+application snapshot was `32e5965` (2026-12-24). The owner-signed download
+still needs a successful pairing and send over publicly trusted HTTPS.
+The separate WhatsApp experiment isn't part of this release.
 
 ## Verified automatically
 
 | Check | Result |
 |---|---|
-| Gateway: `go test -race` and `go vet`, linux/arm64 | Pass in both packages on the final gateway code (uncached run), including setup reruns, app scopes, JSON/MCP interoperability, MFA, webhooks, restore, the proxy-aware pairing limit, `--help`, `version` and the `healthcheck` command. |
-| Gateway: `govulncheck` v1.11.0 | No vulnerabilities found. |
-| Gateway image: Trivy 0.58.1 | Go binary: 0 findings. Debian bookworm base: 229 OS findings, none with a fix available (11 HIGH; 1 CRITICAL, zlib CVE-2023-45853 in minizip, which the gateway doesn't use). Removing curl removed 79 HIGH findings. Dependabot keeps the pinned base image digest current. |
+| Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registers seven MCP tools, returns 404 for `send_whatsapp` and rejects experimental frames and searches. The separate `experimental_whatsapp` race suite also passed. |
+| Gateway: linux/amd64 under emulation on Apple silicon | The race-tested runtime built and reported `1.0.0-rc.1`. An OpenSSL 3.6.3 client verified HTTPS and the authenticated API before and after restart. LibreSSL clients failed the TLS handshake under emulation (see below). |
+| Gateway: earlier `govulncheck` v1.11.0 | No findings in that run. Recheck the publishing revision in CI. |
+| Gateway image: earlier Trivy 0.58.1 scan | Go binary: 0 findings. Debian bookworm base: 229 OS findings, none with a fix available at scan time (11 HIGH; 1 CRITICAL, zlib CVE-2023-45853 in minizip). Review the actual tagged image before deployment. |
 | [Webhooks](webhooks.md) | Isolated HTTPS receiver and simulated WebSocket phone: signature verification, history and duplicate suppression, four send states, independent receivers, retry after a 503 across a gateway restart, removal and revocation. Portal controls exercised at desktop and mobile widths with fixture responses. No public receiver or carrier traffic. |
 | `./setup.sh` | Docker Desktop on macOS: new encrypted store, local TLS, MFA enrollment, repeat setup without changing keys or enrolled owner. Domain mode exercised on loopback with Caddy's local CA, not public certificate issuance. Rerun on 2026-12-24 from a clean copy with the curl-free rc.1 image: the container became healthy through its built-in `healthcheck` and the owner setup token printed. |
 | Owner portal and JSON API | Local HTTPS Compose deployment, headless Chrome at desktop and mobile widths, simulated dual-SIM WebSocket phone. Checked MFA enrollment and sign-in, pairing, single-SIM API results, permission changes, rotation, revocation, offline status and sign-out. No carrier traffic. |
-| Gateway: WhatsApp (`whatsapp_test.go` and the full suite, `go vet`, `gofmt`) | Pass with SQLCipher in Docker (without `-race`): exact-line access only, frames bound to their own line, the WhatsApp send path and switch, `whatsapp.received` and `channel` in status webhooks, migration of v9 rows to SMS, and the portal grant. |
-| Android: JVM unit tests (`testDebugUnitTest`) | 167 tests, 0 failures, 0 errors, 0 skipped. |
-| Android: lint | 0 errors, 18 warnings (KTX suggestions and newer dependency versions). |
+| Clean gateway image | `handsetbridge-gateway 1.0.0-rc.1`. Isolated Compose run with a separate image name and loopback ports: encrypted initialization, native health checks, private portal, owner setup token, public root 404 and unchanged key on rerun. |
+| Android: JVM and lint | Clean snapshot: 167 debug and 155 release tests passed. Lint: 0 errors and 15 warnings per variant. A separate working-tree run including experimental edits passed 168 debug and 155 release tests, with 18 debug and 15 release warnings. |
 | In-app QR pairing | Android 16 emulator with a virtual camera and isolated gateway: camera denial and manual fallback, Back, rejection of an authenticator QR, portal QR autofill, no registration until confirmation, then online. No SMS permissions granted. Physical camera scanning remains unverified. |
 | Android: instrumented test (`androidTest`, 1 test: Keystore-encrypted credential round trip) | Passes on the Surface Duo (run with `am instrument`) and, through `connectedDebugAndroidTest`, on all six emulators below. |
-| Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3, signed from the `HB_RELEASE_*` settings. Checked with a throwaway key: `apksigner verify` and `scripts/release/verify-apk.sh` pass, and a partial signing configuration fails the build. Not yet signed with the real key. |
-| Release APK contents | No cleartext traffic, no network security config and no development CA. Debug builds include the CA only when its gitignored file exists. |
+| Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3. A throwaway signer passed `apksigner` and `scripts/release/verify-apk.sh` with its independently recorded fingerprint. Wrong fingerprint, wrong version and a debug APK were rejected. Partial signing configuration fails the build. |
+| Release APK contents | Checked manifest, resources and DEX. SMS components present; no cleartext, backup, development CA override, WhatsApp package query, wake lock, notification listener, Accessibility service or experimental implementation classes. |
+| Signed APK installation | The same temporary-key APK installed on Android 16 and 17 emulators. On both, the installed SHA-256 matched the input, the app rejected the private test CA and no phone registered. This negative test does not exercise successful pairing. |
 | CI and release workflows | `actionlint` and `shellcheck --severity=warning` pass locally. Not yet run on GitHub. |
 | Security review | An AI-agent review of the gateway, portal, pairing and Android client found no critical, high or medium issues. Low findings: the pairing limit was shared by all clients behind a proxy (fixed) and the portal sign-in limit is owner-wide (accepted; see limitations). This is not a penetration test. |
 
@@ -28,13 +30,14 @@ Reproduce:
 
 ```sh
 (cd gateway && docker build --platform linux/arm64 --target test -f Dockerfile -t handsetbridge-gateway-test:local .)
-(cd android-app && ./gradlew testDebugUnitTest lint assembleDebug)
+docker build --target runtime -t handsetbridge-gateway:local gateway
+(cd android-app && ./gradlew testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleRelease)
 python3 scripts/e2e/emulator_e2e.py --image 'system-images;android-35;default;arm64-v8a' --instrumented
 ```
 
 ## Verified on emulators
 
-The [emulator harness](../../scripts/e2e/emulator_e2e.py) ran each version on a
+The earlier [emulator matrix](../RELEASING.md#emulator-matrix) ran each version on a
 fresh arm64 Android Emulator (macOS host) against an isolated gateway, with a
 debug build installed by adb. The emulator's modem injects inbound SMS and
 returns delivery reports; no carrier is involved. Each run has 12 checks:
@@ -53,9 +56,20 @@ reboot, and the instrumented test.
 | 16 (36) | `google_apis` | 12/12 |
 | 17 (37) | `google_apis_playstore` | 12/12 after the local network fix. Before it, pairing failed: Android 17 drops the app's traffic to private addresses (it targets SDK 37) until **Nearby devices** is allowed. |
 
-Android 13, 16 and 17 ran the final app. Android 12, 14 and 15 ran the app
-before the Android 17 changes, which only take effect on Android 17, or on
-Android 15+ after Android refuses a permission.
+These six debug runs predate the SMS-only release packaging changes.
+Android 12, 14 and 15 ran before the Android 17 permission changes.
+
+After separating the release builds, Android 16 and 17 each passed all 11
+debug checks without instrumentation against the SMS-only gateway. Android
+16 used the clean snapshot. Android 17 used the working tree with the
+experiment switched off. Both used a private CA and simulated modems.
+
+The Android 17 run also enrolled an owner with MFA and configured an isolated
+HTTPS webhook receiver through the private portal API. The receiver verified
+signatures, timestamps and event IDs for one test event, five incoming SMS
+(including one received offline) and 16 status events. Each of four sends
+produced `queued`, `dispatched`, `submitted` and `delivered`. Pre-pairing
+history produced no event.
 
 **Installed from a downloaded file** (Files app and the system package
 installer, `packageSource=3`, debug builds):
@@ -88,7 +102,7 @@ SMS to the owner's own number, driven through real MCP calls and the real UI.
 | Reverse proxy (Caddy 2) | Pairing, WebSocket, a delivered send, and automatic reconnect within about 5 s after the proxy was stopped and started. Non-allowlisted paths returned 404. |
 | Revoke device | The device disappears from MCP lists and cannot be sent to; history stays readable and is marked `revoked`. |
 
-### WhatsApp
+### WhatsApp (separate development experiment)
 
 Same Surface Duo, WhatsApp 2.26.49.97 (personal app, English), an isolated test
 gateway, real messages exchanged with the owner's second phone and a group. The
@@ -110,18 +124,28 @@ One of eight uninterrupted Accessibility sends ended `outcome-unknown` (`bubble_
 although the message was sent. It was not reproduced afterwards; the service now
 searches every WhatsApp window.
 
+## Gateway TLS under emulation
+
+On this ARM Mac, the emulated linux/amd64 gateway passed its internal health
+check, but macOS curl (LibreSSL 3.3.6) reported `bad decrypt` and Python
+(LibreSSL 2.8.3) reported `bad record MAC`. Curl also failed against an
+independent Go 1.27.5 `http.ListenAndServeTLS` server under the same emulation.
+The same clients worked against the native arm64 gateway. This does not
+establish how a native amd64 host behaves. Use the native image for your
+host. The release workflow now requires external HTTPS and authenticated API
+checks for both image digests on their respective native runners.
+
 ## Not verified
 
 - **Other hardware.** Only one physical phone: a Surface Duo on Android 12. No physical Pixel, Samsung or other vendor, no Android 13+ hardware, no dual-SIM or eSIM phone, and no OEM battery manager. The emulators run stock Android, without vendor changes, real carriers or dual SIM.
-- **The release build on a phone.** It was signed only with a throwaway key and never installed or paired against a publicly trusted certificate. The emulator install tests used debug builds.
+- **The final APK.** No permanent owner signature, physical download install, physical QR scan or successful end-to-end run of that APK against a publicly trusted certificate yet. Follow the [signed APK checks](../RELEASING.md#signed-apk-checks).
 - **Long-running behavior.** No multi-day soak, Doze, Wi-Fi to cellular switching, or gateway restart under load.
 - **A kill during a send.** `kill -9` of the idle app recovers on every emulator. The Surface Duo's mid-send crash tests used `am crash`, which leaves the process blocked on a dialog instead of dying. A true `SIGKILL` or out-of-memory kill mid-send was not tested.
-- **Inbound text from a second handset** (see above). Emulators inject SMS through the modem.
+- **Inbound text from a second handset.** In a separate two-emulator trial, the sender reported delivery but the peer inbox had no matching SMS. The matrix tests inbound sync by injecting SMS independently.
 - **Instrumented coverage.** Only one instrumented test exists; the sync engine, service and UI have JVM tests, the emulator harness and manual device runs.
-- **CI on GitHub.** The workflows haven't run yet, so the gateway hasn't been tested on linux/amd64 (local runs were arm64).
+- **CI on GitHub.** Hosted workflows, native linux/amd64 interoperability, image publication and provenance attestations haven't run yet.
 - **Penetration test.** Only the agent review above.
-- **WhatsApp beyond that run.** A phone with a screen lock (the Duo had none), non-English WhatsApp, other WhatsApp versions, very long messages (whether notifications shorten them), a long-running send volume and WhatsApp's reaction to automated sending.
-- **Restricted settings for WhatsApp.** Turning on notification access and the accessibility service for a sideloaded app on Android 13+ (and Android 15's extra confirmation). The test used an adb install.
+- **Development experiment only.** WhatsApp on locked phones, non-English installations, other versions, long messages, sustained volume and sideloaded notification or Accessibility permissions remain unverified. See [debug-only limitations](../../android-app/README.md#debug-only-whatsapp-limitations).
 
 ## Known limitations
 
@@ -133,10 +157,7 @@ searches every WhatsApp window.
 - Sending with `allow_queue` to a device marked `restore-required` is accepted and waits until it expires.
 - A command already `submitted` is not changed by revoking the device.
 - Data written by pre-release development builds (before stable message keys) is duplicated if re-synced; fresh installs are unaffected.
-- SMS and WhatsApp text only. No MMS, RCS, contact names or WhatsApp media.
-- WhatsApp uses the owner's personal account through notifications and an Accessibility service, not the WhatsApp Business API. Automated sending can break WhatsApp's terms and get the account restricted. Capture misses muted chats, a chat open on screen, earlier history, the owner's own messages sent from WhatsApp, and anything that never posted a notification. Incoming WhatsApp messages stay unread on the gateway. Only `com.whatsapp` is supported, not WhatsApp Business. See the [Android README](../../android-app/README.md#known-limitations) for the full list.
-- Google Play also requires a declaration and approval for Accessibility service use outside accessibility tools, another reason the app is distributed outside Play.
-- The app cannot be distributed through Google Play, whose policy restricts the SMS permissions to default SMS apps. Distribute by direct download or a store that allows it.
+- SMS text only. No MMS, RCS or contact names. Distribution is by direct download. Google Play restricts SMS permissions.
 - On Android 15 and later, an APK installed from a downloaded file needs **Allow restricted settings** once before SMS access can be granted ([steps](deployment.md#choose-permissions-and-verify-the-connection)). Google Play Protect may also ask to scan it before installing.
 - On Android 17, a gateway with a local network address needs the **Nearby devices** permission, which the app requests when pairing.
 - The portal's sign-in limit (10 attempts a minute) is shared by all clients, so anyone who can reach the private portal can slow the owner's sign-in. Keep the portal private (SSH tunnel or VPN), as documented.
@@ -144,12 +165,15 @@ searches every WhatsApp window.
 
 ## Owner steps before a release
 
-1. **Repository.** Create `mrahmadt/handsetbridge` on GitHub, or replace that name everywhere (README, docs, workflows, CHANGELOG and the image name `ghcr.io/mrahmadt/handsetbridge-gateway`). Push `main` and confirm CI passes.
-2. **Signing.** Follow [RELEASING.md](../RELEASING.md): create the release keystore offline with `scripts/release/create-keystore.sh`, back it up, add the `HB_RELEASE_*` secrets and publish the signing-certificate SHA-256 in the README.
-3. **Repository settings.** Turn on private vulnerability reporting, Dependabot alerts and branch protection for `main`.
-4. **Release.** Push the tag `v1.0.0-rc.1`. The release workflow drafts a release with the signed APK, `SHA256SUMS`, a provenance attestation and a multi-arch gateway image with an SBOM. Review and publish it, then make the GHCR package public.
-5. **Install path and real TLS.** Put the gateway on a hostname with a certificate from a public CA. Install the signed release APK the way users will (not through adb), including the restricted-settings step: on Android 15+ for the SMS permissions, and on Android 13+ for notification access and the accessibility service. Pair it and repeat a send and a reconnect.
-6. **Device matrix.** Repeat pairing, sync, send, offline queue and reboot recovery on at least one Pixel, one Samsung and one dual-SIM phone, ideally through community [device reports](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml). Check each vendor's battery manager. For WhatsApp, also repeat capture, a notification reply and an Accessibility send on a phone with a screen lock, and in a second language.
-7. **Soak.** Leave a phone connected for several days with periodic sends. Watch for Doze, network changes and gateway restarts. Include low-volume WhatsApp sends on a test account (not a personal one) to see whether WhatsApp restricts it.
-8. **Security review.** Review the WhatsApp notification listener and accessibility service (what they can read and press, and that only granted keys reach the WhatsApp line). Consider a human review or penetration test of owner enrollment and recovery, MFA, sessions, private listener isolation, pairing, device authentication, JSON/MCP app permissions, key custody and the proxy allowlist.
-9. **Legal.** Check your carrier's terms for automated sending and WhatsApp's terms for automated use of a personal account, write a privacy notice (the gateway operator can read all messages, including other people's WhatsApp messages in the owner's chats and groups), review use of the WhatsApp name, and clear the name and trademark use ("for Android" only). Third-party notices (`THIRD_PARTY_NOTICES.md` and the licences bundled in the image) and the image SBOM are in place; review them.
+1. Confirm `mrahmadt/handsetbridge` or update repository and image references. Review the source and history before making them public. Enable private vulnerability reporting, Dependabot and branch protection.
+2. [Create and back up the signing key](../RELEASING.md#one-time-setup). Configure the four Actions secrets and the `HB_RELEASE_CERT_SHA256` **variable**. Publish the certificate fingerprint in the README.
+3. Push the intended revision and confirm hosted CI passes. Review the release notes, carrier terms, privacy implications, trademark use and third-party notices.
+4. Tag `v1.0.0-rc.1` to create the draft. Verify its provenance, checksums, signing identity and gateway image digest. Review the image SBOM.
+5. Run the [signed APK checks](../RELEASING.md#signed-apk-checks) with a dedicated, publicly trusted HTTPS hostname. Install the same download on a physical test phone without adb. Confirm permission prompts, QR pairing, sync, an authorized send, receipt and reconnect.
+6. Publish as a **pre-release** only after these checks. Confirm users can download the APK and pull the GHCR image.
+
+## Before stable 1.0.0
+
+- Collect [device reports](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml) from physical Pixel, Samsung and dual-SIM/eSIM phones. Check SIM selection, pairing, incoming and outgoing SMS, offline queue, reboot and vendor battery settings.
+- Run a multi-day soak with Doze, Wi-Fi/cellular handovers and gateway restarts. Check for missed messages and duplicate sends.
+- Review enrollment, MFA recovery, key custody, private listener isolation, app grants and the proxy allowlist with a human reviewer.

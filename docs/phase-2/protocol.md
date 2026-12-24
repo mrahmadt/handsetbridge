@@ -7,6 +7,11 @@ implementation needs a change, change this file in the same edit and say so.
 Transport and invariants come from `docs/phase-1/architecture.md`; this file
 pins the exact wire format. Where they disagree, this file wins for v1.
 
+**Release scope:** v1 in `1.0.0-rc.1` supports SMS only. All WhatsApp fields,
+frames and operations below describe a separate [experimental build](../../gateway/README.md#experimental-build).
+The default gateway rejects a `hello` offering that line and a
+`message.upsert` using that channel with `INVALID_FRAME`.
+
 ## Transport
 
 - `GET /phone/ws` over TLS, WebSocket, `Authorization: Bearer <device_token>`
@@ -36,8 +41,7 @@ pins the exact wire format. Where they disagree, this file wins for v1.
 {"v":1,"type":"hello","stream_id":"<uuid>","app_version":"1.0.0-rc.1","android_sdk":32,
  "clock":"2026-12-23T04:00:00Z","sending_enabled":false,"backfill_pending":true,
  "sims":[{"key":"<=128 chars","slot":0,"subscription_id":1,"carrier":"stc ksa","display_name":"SIM 1"}],
- "known_commands":["<uuid>"],
- "whatsapp":{"key":"whatsapp","sending_enabled":true}}
+ "known_commands":["<uuid>"]}
 ```
 
 - `stream_id` must equal the stream issued at pairing, else the gateway sends
@@ -48,7 +52,8 @@ pins the exact wire format. Where they disagree, this file wins for v1.
 - `backfill_pending`: the phone still has history in its window to upload.
 - `known_commands`: every `command_id` the phone has **durably** stored and not
   yet had acknowledged as reported (≤ 200 ids).
-- `whatsapp` (optional) offers the phone's WhatsApp line. It is present only while the
+- Experimental only: `"whatsapp":{"key":"whatsapp","sending_enabled":true}`
+  offers the phone's WhatsApp line. It is present only while the
   app's "Sync WhatsApp messages" switch is on; `key` is always `"whatsapp"`, and
   `sending_enabled` mirrors "Allow WhatsApp sending". No SIM may use the key `whatsapp`.
   A gateway older than this field closes the socket 1008, so update the gateway first.
@@ -75,7 +80,7 @@ pins the exact wire format. Where they disagree, this file wins for v1.
   wider history window was chosen therefore never creates duplicates.
 - A frame without a valid `message_key` is an invalid frame (close 1008).
 
-WhatsApp messages use the same frame with three more fields:
+Experimental WhatsApp messages use the same frame with three more fields:
 
 ```json
 "message":{"message_key":"w1798080574000:3f1c0d5e9a7b2c4d6e8f","sim_id":"wa_…",
@@ -166,8 +171,7 @@ records it and will not redeliver that command.
 {"v":1,"type":"hello_ack","stream_id":"<uuid>","ack":41,"server_time":"2026-12-23T04:00:01Z",
  "window_start":"2026-09-24T04:00:00Z",
  "sims":[{"key":"<same key>","sim_id":"sim_<hex>","epoch":1,"slot":0}],
- "limits":{"max_sends_per_hour":60},
- "whatsapp":{"key":"whatsapp","sim_id":"wa_<hex>","epoch":1,"slot":-1}}
+ "limits":{"max_sends_per_hour":60}}
 ```
 
 - `ack` = last committed `seq`; the phone resumes at `ack + 1` and drops outbox
@@ -177,7 +181,8 @@ records it and will not redeliver that command.
 - `sim_id` is stable per (device, `key`); `epoch` increments each time that
   binding becomes active again after being absent from a hello. Sims in the DB
   that are absent from the latest hello become inactive (`SIM_UNAVAILABLE`).
-- `whatsapp` binds the WhatsApp line when the hello offered one. Its `sim_id`
+- Experimental only: `"whatsapp":{"key":"whatsapp","sim_id":"wa_<hex>","epoch":1,"slot":-1}`
+  binds the WhatsApp line when the hello offered one. Its `sim_id`
   (`wa_<16 hex>`) is stable per device and its `epoch` follows the SIM rule. A
   hello without `whatsapp` makes the line inactive. Until this binding arrives the
   phone holds WhatsApp captures in memory.
@@ -193,10 +198,11 @@ records it and will not redeliver that command.
 ```json
 {"v":1,"type":"command","command_id":"<uuid>","delivery_token":"<64 hex>",
  "sim_id":"sim_…","sim_key":"<key>","sim_epoch":1,"recipient":"+966…","text":"…",
- "expires_at":"2026-12-23T04:05:00Z","channel":"whatsapp"}
+ "expires_at":"2026-12-23T04:05:00Z"}
 ```
 
-`channel` is omitted for SMS. A WhatsApp command uses the line's `sim_id`,
+`channel` is omitted for SMS. An experimental command uses
+`"channel":"whatsapp"`, the line's `sim_id`,
 `sim_key: "whatsapp"` and its epoch; `recipient` is a chat ID or `+<E.164>`.
 
 The gateway commits `queued → dispatched` (and the token hash) **before**
@@ -308,7 +314,7 @@ Request adds an optional `request_id` (lowercase UUID). Response is unchanged.
   `RATE_LIMITED`.
 - `handsetbridge_get_send_status` adds `parts`, `reason` and `delivered_at`/`submitted_at`
   derivable from history.
-- WhatsApp: `handsetbridge_list_devices` adds `whatsapp:{sim_id,epoch,active,sending_enabled}`
+- Experimental only: `handsetbridge_list_devices` adds `whatsapp:{sim_id,epoch,active,sending_enabled}`
   only for a key granted that exact line; messages add `channel`, `chat_title` and
   `sender_name`; `handsetbridge_search_messages` accepts `channel`; and
   `handsetbridge_send_whatsapp` takes `{device_id, recipient, text, idempotency_key,
@@ -318,8 +324,8 @@ Request adds an optional `request_id` (lowercase UUID). Response is unchanged.
 
 ## Gateway notifications
 
-The gateway queues [webhooks](webhooks.md) for new incoming SMS and WhatsApp
-messages and send state transitions. No phone frames or permissions are added. An `ack` or
+The gateway queues [webhooks](webhooks.md) for new incoming SMS and send
+state transitions. No phone frames or permissions are added. An `ack` or
 `command.ack` confirms the gateway commit, not delivery to an external app.
 
 ## Out of scope for v1 (documented, not silently dropped)

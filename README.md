@@ -15,9 +15,9 @@ apps use a plain [HTTPS JSON API](docs/phase-2/api.md), and signed
 [webhooks](docs/phase-2/webhooks.md) push new messages and send-status changes
 to your services. Texts go out from your own number at your normal plan rates.
 
-> **Status: 1.0.0-rc.1 (release candidate).** It works end to end on a
-> physical phone and on Android 12–17 emulators (see [Compatibility](#compatibility)).
-> We need reports from more phone brands before 1.0.0. Please
+> **1.0.0-rc.1 is an SMS-only release candidate.** Debug builds have run on
+> one physical phone and Android 12–17 emulators. The [release checklist](docs/phase-2/release-checklist.md)
+> tracks signing, public HTTPS and testing on more phones before 1.0.0. Please
 > [tell us how it works on yours](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml).
 
 ## Features
@@ -29,10 +29,10 @@ to your services. Texts go out from your own number at your normal plan rates.
 - **Per-app access control:** each app key gets its own `metadata`, `bodies`
   and `send` grants, limited to chosen phones or SIMs, with expiry and hourly
   send budgets.
-- **Safe sending:** remote sending is off on the phone until you turn it on.
-  Hourly caps, a pause switch, idempotency keys and crash-safe never-resend
-  semantics prevent double or runaway texts. Delivery reports come from the
-  carrier.
+- **Sending controls:** remote sending is off until you enable it on the phone.
+  You can pause it or set hourly limits. Reuse the same idempotency key when
+  retrying a request. The phone never automatically resends a command after
+  an uncertain outcome.
 - **Private by design:** the gateway stores messages in an encrypted
   (SQLCipher) database on your server. Phones connect out over TLS, so you
   never open a port on the phone. There is no project-run backend, no Firebase
@@ -45,9 +45,9 @@ to your services. Texts go out from your own number at your normal plan rates.
 - **Resilient:** reconnects after network loss, gateway restarts, app kills and
   reboots. Sends can wait in a queue with a deadline while a phone is offline.
 
-Optional and off by default, the app can also sync and send WhatsApp messages
-through WhatsApp's notifications and an Accessibility service limited to
-WhatsApp ([details and limitations](android-app/README.md#whatsapp)).
+The [WhatsApp experiment](android-app/README.md#whatsapp) requires separate
+development builds. The release APK has no notification listener or
+Accessibility service.
 
 ## How it works
 
@@ -107,8 +107,7 @@ release app accepts only publicly trusted HTTPS certificates), and an
    [Releases](https://github.com/mrahmadt/handsetbridge/releases) and
    [verify it](#verify-the-download). Open it on the phone and allow your
    browser or file manager to install unknown apps. If Google Play Protect
-   shows **App scan recommended**, choose **Scan app**, or **More details →
-   Install without scanning**.
+   shows **App scan recommended**, choose **Scan app**.
 
 4. **Pair the phone.** In the portal, choose **Phones → Pair phone**, then in
    the app tap **Scan pairing QR code**, scan it and tap **Pair phone**. On
@@ -161,14 +160,21 @@ operations and recovery, is in [Deploying HandsetBridge](docs/phase-2/deployment
 
 ### Verify the download
 
-Each release lists the APK's SHA-256 checksum (`SHA256SUMS`), a build
-provenance attestation and its signing certificate. Check the file with
-`shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`), or with the GitHub CLI:
-`gh attestation verify HandsetBridge-<version>.apk --repo mrahmadt/handsetbridge`.
-Every release is signed with the same key. Android refuses an update signed
-with a different key.
+Download the APK, `THIRD_PARTY_NOTICES.md` and `SHA256SUMS` together. In the
+download directory, run `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`).
+Verify the build provenance with
+`gh attestation verify HandsetBridge-1.0.0-rc.1.apk --repo mrahmadt/handsetbridge`.
+
+The project signing certificate fingerprint is pending the first release.
+Before installing, [check the signer](docs/RELEASING.md#verify-the-draft-apk)
+against the independently published fingerprint. A checksum alone doesn't
+identify the signer. Android requires the same signing identity for updates.
 
 ## Compatibility
+
+These results are from **debug builds**. A release APK signed with a temporary
+key also installed on Android 16 and 17 and rejected an untrusted gateway. That
+check stops before pairing and doesn't establish that the final APK can send SMS.
 
 | Environment | Android | Result |
 |---|---|---|
@@ -178,8 +184,8 @@ with a different key.
 | Android Emulator, Google Play image | 17 | All 12 harness checks pass, including the Nearby devices prompt |
 | Android Emulator, installed from a downloaded file | 13, 15, 17 | 13: SMS granted normally. 15 and 17: SMS blocked until **Allow restricted settings**, then granted. 17 with Google Play: Play Protect asks to scan first |
 
-The [emulator harness](scripts/e2e/emulator_e2e.py) checks the following on a
-fresh virtual phone:
+The [debug emulator matrix](docs/RELEASING.md#emulator-matrix) checks the
+following on a fresh virtual phone:
 
 - pairing through a deep link;
 - history and live sync;

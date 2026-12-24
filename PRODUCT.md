@@ -31,9 +31,6 @@ code, initiate encrypted connections, and can be dedicated always-powered
 devices or personal phones. Apps connect over MCP or the HTTPS JSON API.
 Each app can receive signed HTTPS notifications for incoming SMS and its own
 send-status changes, subject to the same phone, SIM and content permissions.
-An owner can also turn on WhatsApp on the phone: the gateway then syncs WhatsApp
-messages from notifications and can send through the owner's personal WhatsApp,
-but only for apps granted that phone's WhatsApp line.
 The separate owner portal requires a password and authenticator code, opens
 on Phones and offers an Apps view of the same permissions. It does not expose
 message browsing, recipients or sending.
@@ -45,10 +42,9 @@ message browsing, recipients or sending.
 - Pairing selects a message history window, defaulting to 90 days.
 - The app never becomes the default SMS app and must not request that role.
 - MMS, RCS, contact names, phone-hosted MCP and FCM are outside v1. Screen
-  recording is prohibited. Android UI control is limited to the optional,
-  off-by-default WhatsApp feature: a notification listener and an Accessibility
-  service that only see WhatsApp. It is not the WhatsApp Business API and can put
-  the WhatsApp account at risk under WhatsApp's terms.
+  recording is prohibited. The SMS release has no notification listener or
+  Accessibility service. The [WhatsApp experiment](android-app/README.md#whatsapp)
+  requires the debug app and a separate experimental gateway.
 - SMS send and unattended dispatch require explicit authorization and safeguards.
 - Current Android app (1.0.0-rc.1): pairs, syncs history and live messages,
   reports SIMs, and executes remote sends only after the owner turns on "Allow

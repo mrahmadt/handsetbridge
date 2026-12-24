@@ -61,9 +61,6 @@ Material 3, `minSdk` 31, `compileSdk`/`targetSdk` 37.
 | `READ_PHONE_STATE` (runtime) | SIM inventory. Without it the gateway sees no SIMs and sends are refused. |
 | `SEND_SMS` (runtime) | Only needed when remote sending is on. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Lets the user exempt the app so Android does not pause the connection. |
-| `WAKE_LOCK` | WhatsApp only: turns the screen on for an Accessibility send. |
-| Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`, optional) | WhatsApp only: reads WhatsApp's notifications and uses their Reply action. Other apps' notifications are ignored. |
-| Accessibility (`BIND_ACCESSIBILITY_SERVICE`, optional) | WhatsApp only: opens a chat and presses Send when there is no notification to reply to. The service is limited to `com.whatsapp`. |
 
 The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, contacts or
 screen recording. Each runtime permission is explained in the app before the
@@ -72,8 +69,8 @@ system dialog appears. On Android 15 and later, Android blocks `READ_SMS` and
 **⋮ → Allow restricted settings** in its app info; that menu item appears only
 after the app has asked once. The app's permission dialog explains this when
 Android refuses. Verified on Android 15 and 17 emulators; Android 13 grants SMS
-normally. Notification access and Accessibility are granted in
-Android Settings, only after the user turns on WhatsApp in the app.
+normally. The status notification doesn't require access to other apps'
+notifications.
 
 ## Send safety
 
@@ -107,7 +104,13 @@ text) so the gateway receives each sent message once.
 
 ## WhatsApp
 
-Off by default. Under **WhatsApp** on the dashboard:
+**Experimental, debug builds only.** Use a separate [experimental gateway](../gateway/README.md#experimental-build).
+Leave this feature off when pairing a debug app with the default SMS gateway.
+The release build disables `EXPERIMENTAL_WHATSAPP`, removes the package query,
+`WAKE_LOCK`, notification listener and Accessibility service from the manifest,
+and uses R8 to discard their implementations and unused resources.
+
+On the debug dashboard, under **WhatsApp**:
 
 1. **Sync WhatsApp messages** asks for Notification access. The app reads only
    WhatsApp's chat notifications and uploads each message once, with the chat ID
@@ -171,7 +174,7 @@ JDK 17 and the Android SDK are required.
 
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-./gradlew testDebugUnitTest assembleDebug assembleRelease lint
+./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug assembleRelease lintDebug lintRelease
 ```
 
 Add `assembleDebugAndroidTest` to also compile the instrumented test APK. Do not
@@ -186,7 +189,8 @@ attached.
   `release-signing.properties` (`storeFile`, `storePassword`, `keyAlias`,
   `keyPassword`). A partial configuration fails the build. The signing key
   never belongs in the repository; see [Releasing](../docs/RELEASING.md).
-- Check a release APK with `../scripts/release/verify-apk.sh <apk> [version]`.
+- [Verify the APK](../docs/RELEASING.md#verify-the-draft-apk) with the expected
+  version and the owner's `HB_RELEASE_CERT_SHA256` fingerprint.
 
 Install a debug build on a specific device:
 
@@ -214,9 +218,16 @@ machines are tested without a device:
   for the provider copy of a sent message;
 - one WebSocket round trip against an OkHttp `MockWebServer` over TLS.
 
+Debug tests also exercise experimental capture and dispatch. The release
+suite checks that old settings and a gateway-supplied experimental line
+can't enable that channel, and that SMS still works.
+
 ## Known limitations
 
-- Only SMS and WhatsApp text. No MMS, RCS, contacts or WhatsApp media.
+The release supports SMS only. It doesn't sync MMS, RCS or contacts.
+
+### Debug-only WhatsApp limitations
+
 - WhatsApp capture sees only messages WhatsApp posts as notifications. It misses
   muted chats, a chat open on screen, history from before the feature was turned
   on, and messages you send yourself from WhatsApp on this phone or a linked device
@@ -238,6 +249,9 @@ machines are tested without a device:
 - On Android 13 and later, a sideloaded app may need **Allow restricted settings**
   in its app info before notification access or the accessibility service can be
   turned on.
+
+### SMS limitations
+
 - Message bodies longer than 4096 characters are truncated without a signal.
 - Rows uploaded before the SIM permission or the first `hello_ack` carry an empty
   `sim_id`. When a SIM binding is later added or changed, the app rewinds the
@@ -258,4 +272,3 @@ machines are tested without a device:
 - Some manufacturers restrict foreground services or background starts beyond
   what the battery-optimization exemption removes; the app recovers the next time
   it is opened or the device reboots.
-- There is no app icon yet.

@@ -11,8 +11,8 @@ or [connect an app](#6-connect-an-app). For custom deployments, see the
 [manual installation](#manual-installation), [gateway guide](../../gateway/README.md)
 and [wire protocol](protocol.md).
 
-> **Status: 1.0.0-rc.1 (release candidate).** Tested on one physical phone
-> (Android 12) and on Android 12–17 emulators. Read
+> **1.0.0-rc.1 is an SMS-only release candidate.** Debug builds were tested
+> on one physical phone (Android 12) and Android 12–17 emulators. Read
 > [`release-checklist.md`](release-checklist.md) for what is not yet verified
 > before you rely on it for anything important.
 
@@ -188,12 +188,12 @@ For a restored database, replace `/data/gateway.db` with its active path.
 
 **From a release (public gateway).** On the phone, download
 `HandsetBridge-<version>.apk` from
-[GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases). Check it
-against `SHA256SUMS` or with `scripts/release/verify-apk.sh` on a computer.
+[GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases).
+[Verify the download](../../README.md#verify-the-download) on a computer first.
 Open it and allow your browser or file manager to install unknown apps. If
-Google Play Protect shows **App scan recommended**, choose **Scan app** or
-**More details → Install without scanning**. The release app accepts only
-publicly trusted certificates, such as the one `--domain` obtains. On Android
+Google Play Protect shows **App scan recommended**, choose **Scan app**.
+The release app requires a publicly trusted certificate, such as the one
+`--domain` obtains. On Android
 15 and later, SMS access needs one extra step for an app installed this way;
 see [Choose permissions](#choose-permissions-and-verify-the-connection).
 Updates install over the previous version because every release is signed
@@ -220,7 +220,8 @@ adb -s DEVICE_SERIAL install -r android-app/app/build/outputs/apk/debug/app-debu
 ```
 
 After `Success`, open HandsetBridge. Use the debug APK only for your own
-trial. See the [Android build instructions](../../android-app/README.md#build-test-install)
+trial. Leave the experimental WhatsApp switch off with the default gateway.
+See the [Android build instructions](../../android-app/README.md#build-test-install)
 for SDK and release details.
 
 ### Generate a pairing code in the portal
@@ -301,19 +302,8 @@ To send later, grant **SIM cards** and **Send messages**, turn on **Allow
 remote sending** on the phone and confirm **Allow sending**. The app key
 also needs the `send` grant for that phone or SIM. Carrier charges may apply.
 
-For WhatsApp, turn on **Sync WhatsApp messages** under **WhatsApp** and allow
-notification access, then (to send) **Allow WhatsApp sending** and the
-accessibility service. Grant the phone's **WhatsApp** line to each app that
-needs it ([Give an app access](#give-an-app-access)). Read the
-[WhatsApp notes](../../android-app/README.md#whatsapp) and
-[known limitations](../../android-app/README.md#known-limitations) first.
-
 If Android shows **Re-pair required**, unpair on the phone and generate a new
-code. If a sideloaded app on Android 13+ cannot turn on notification access
-or the accessibility service for WhatsApp, check its app info menu for
-**Allow restricted settings** (Android 15 asks for an extra confirmation).
-For WhatsApp this varies by device and hasn't been verified in the
-[release checklist](release-checklist.md).
+code. SMS never needs notification access or an Accessibility service.
 
 ### Give an app access
 
@@ -328,11 +318,6 @@ Pairing is complete. Only create a key if an app or AI client needs access.
    portal shows it only once. [Connect the app](#6-connect-an-app) using the
    JSON API or MCP.
 
-**WhatsApp** appears under a phone once its owner turns on WhatsApp in the
-Android app. It is never part of all-phones or whole-phone access: tick the
-phone's **WhatsApp** box for each app that should read, search, send or get
-webhooks for that WhatsApp account. It can be combined with whole-phone access.
-
 Both views edit the same policy. **Rotate key** replaces the secret immediately
 without changing the key ID, history or budget. **Revoke key** retires it
 permanently. **Audit log** shows the latest 200 management events (2,000
@@ -341,8 +326,8 @@ retained) with times and device or key IDs.
 ### Add a webhook
 
 In the private portal, open **Apps**, expand the app and select **Add webhook**.
-Enter the receiver's HTTPS URL, choose **Incoming SMS and granted WhatsApp
-messages**, **Status changes for this app's sends**, or both, then save the signing secret shown once. For a
+Enter the receiver's HTTPS URL, choose **Incoming messages**, **Status changes
+for this app's sends**, or both, then save the signing secret shown once. For a
 private receiver, explicitly approve its exact private IP. Use **Send test
 event**, then **Refresh** to check the result without sending an SMS.
 
@@ -564,7 +549,7 @@ docker compose exec gateway handsetbridge-gateway list-devices \
 
 For a normal app, use `POST /api/v1/list_devices` with `{}`, a bearer key and
 `Content-Type: application/json`. No MCP client is required. See the
-[API reference](api.md) for examples, all eight operations and error codes.
+[API reference](api.md) for examples, all seven operations and error codes.
 
 Point an MCP client at `https://gateway.example.com/mcp` with the header
 `Authorization: Bearer <api key>`. The server speaks stateless Streamable HTTP
@@ -603,8 +588,8 @@ Tools: `handsetbridge_list_devices`, `handsetbridge_list_conversations`,
   Run `setup-admin` to enroll the owner again. See the gateway README.
 - **Upgrades:** take a backup with the old binary, then rebuild and restart
   without running `init` again. Migration to schema v10 is automatic; existing
-  messages become SMS and WhatsApp sending starts off. Update the gateway before
-  the Android app: an older gateway rejects a phone that offers WhatsApp. Webhooks
+  v9 messages become SMS. The channel fields in v10 don't enable the
+  [experimental gateway](../../gateway/README.md#experimental-build). Webhooks
   are off until you add one to an app. Restart paginated reads without old
   cursors. A gateway refuses a database newer than itself.
 - **Logs** carry device and command IDs only, never SMS content, recipients or

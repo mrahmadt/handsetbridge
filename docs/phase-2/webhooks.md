@@ -1,8 +1,7 @@
 # HandsetBridge webhooks
 
 The gateway can POST JSON to one HTTPS receiver per app key. Subscribe to
-incoming SMS (and WhatsApp messages, when the app is granted a phone's WhatsApp
-line), changes to that app's sends, or both. Receivers don't need an MCP
+incoming SMS, changes to that app's sends, or both. Receivers don't need an MCP
 connection or a polling loop. A webhook response cannot send a message.
 
 ## Connect a receiver
@@ -37,16 +36,13 @@ discards pending events; there is no overlap with the old secret.
 | Event | When it fires | Data included |
 |---|---|---|
 | `sms.received` | First sync of a new incoming SMS on an authorized phone/SIM. Requires `metadata`. | `message_id`, `sender`, and `body` if granted `bodies`. |
-| `whatsapp.received` | First sync of a new incoming WhatsApp message on a phone whose WhatsApp line is granted to this key exactly. Requires `metadata`. | `message_id`, `sender` (the chat ID), optional `chat_title` and `sender_name`, and `body` if granted `bodies`. |
-| `send.status_changed` | A command created with this exact key enters `queued` or changes state. Requires `send`. | `command_id`, `channel` (`sms` or `whatsapp`), `state`, `transition_index`, optional `reason`. `metadata` adds `recipient`; `metadata` and `bodies` add `body`. |
+| `send.status_changed` | A command created with this exact key enters `queued` or changes state. Requires `send`. | `command_id`, `channel` (`sms`), `state`, `transition_index`, optional `reason`. `metadata` adds `recipient`; `metadata` and `bodies` add `body`. |
 
 **Content access includes verification codes and other sensitive texts.**
 Use a separate key per integration, restrict the phones or SIMs, and keep
 payloads out of logs. Treat SMS text as untrusted input, not instructions
 for an agent. A send-only key gets neither phone numbers nor text.
 Specific SIM grants exclude unknown SIMs; whole-phone access includes them.
-WhatsApp events need a grant for that phone's WhatsApp line itself; all-phone
-and whole-phone access never include WhatsApp.
 
 The gateway doesn't replay stored history when you enable a webhook.
 It compares the SMS timestamp with both webhook activation and phone pairing
@@ -79,9 +75,7 @@ Example incoming request body with content access:
 `sim_id` can be `null`. `occurred_at` is the phone's SMS timestamp or the
 gateway's command transition time. `recorded_at` is when the gateway queued
 the event. `delayed` means the gap exceeded one minute, not that the receiver
-was slow. A `whatsapp.received` event has the same envelope with the WhatsApp
-line's `sim_id`; for a group message `sender` is the group's chat ID and
-`sender_name` names the person. A send-status event has the same envelope with
+was slow. A send-status event has the same envelope with
 `type: "send.status_changed"` and, for example, this `data`:
 
 ```json
@@ -102,6 +96,15 @@ confirmed sending; `delivered` requires a delivery report, which may never
 arrive. A later report can clarify an unknown outcome. Never resend an SMS
 in response to a webhook retry. To reconcile a gap, use
 [`get_send_status`](api.md#sending-and-tracking) with the originating key.
+
+### Experimental events
+
+Only the [experimental build](../../gateway/README.md#experimental-build)
+supports `whatsapp.received` and send statuses with `channel: "whatsapp"`.
+The key needs an exact line grant, even if it covers every phone. Incoming
+events require `metadata` and include the line's `sim_id`, `message_id`,
+`sender` (chat ID), optional `chat_title` and `sender_name`, and `body` with
+the `bodies` grant.
 
 ## Verify requests
 

@@ -17,9 +17,9 @@ before 1.0.0.
 
 - Self-hosted Go gateway with an encrypted SQLCipher store. The database key
   lives in a separate owner-only file.
-- MCP server (Streamable HTTP) and an equivalent HTTPS JSON API with eight
-  operations: list devices, list conversations, read, search, send, get send
-  status, cancel and send WhatsApp.
+- MCP server (Streamable HTTP) and an equivalent HTTPS JSON API with seven
+  operations: list devices, list conversations, read messages, search messages,
+  send SMS, get send status and cancel a send.
 - Per-app API keys with separate `metadata`, `bodies` and `send` grants,
   per-phone and per-SIM scopes, expiry, revocation and hourly send budgets.
 - A durable send ledger with idempotency keys, an optional offline queue with
@@ -61,18 +61,20 @@ before 1.0.0.
   settings** before SMS access can be granted; the app explains the step when
   Android blocks it.
 - No cloud backup or device transfer of credentials or synced messages.
-- Optional, off by default: WhatsApp sync and send through WhatsApp
-  notifications and an Accessibility service limited to WhatsApp (see the
-  Android README).
+- SMS only. The release APK excludes the experimental notification listener
+  and Accessibility service. The default gateway doesn't expose WhatsApp.
 
 ### Release engineering
 
 - GitHub Actions CI covers gateway race tests, `go vet`, `govulncheck` and an
   image smoke test, plus Android unit tests, lint and builds.
-- A tag-driven release workflow builds a multi-arch GHCR image with SBOM and
-  provenance, and a signed APK with checksums and provenance.
+- A tag-driven release workflow checks the APK's signing certificate against
+  the owner's fingerprint and inspects packaged code, permissions and TLS
+  settings before publishing the multi-arch GHCR tag and drafting the release.
+  It generates image SBOMs, APK checksums and build provenance.
 - An emulator end-to-end harness (`scripts/e2e/emulator_e2e.py`) runs on
-  disposable Android 12–17 AVDs.
+  disposable Android 12–17 AVDs. It can also install an unmodified signed
+  APK and compare its installed SHA-256 with the input file.
 
 [Unreleased]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.1...HEAD
 [1.0.0-rc.1]: https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1
