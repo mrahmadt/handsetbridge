@@ -24,7 +24,7 @@ and [wire protocol](protocol.md).
 | An HTTPS address the phone can reach | Use a public hostname with `--domain`, or follow the [private Wi-Fi instructions](#trying-it-without-a-domain-debug-build). You can set up the portal without a domain. |
 | An Android 12+ phone with a SIM | It keeps its normal SMS app as the default. It must stay powered and online to send or sync. |
 | For the portal | A browser and an authenticator app that generates time-based one-time passwords (TOTP). Enable automatic time on the server and authenticator device. |
-| To install the Android beta | JDK 17, Android SDK Platform 37 and Android SDK Platform-Tools (`adb`) on the computer connected to the phone. There is no published signed APK yet. |
+| To install the Android app | The signed APK from [GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases), which needs a gateway with a publicly trusted certificate. For a private Wi-Fi trial, build a debug APK instead: JDK 17, Android SDK Platform 37 and Platform-Tools (`adb`). |
 
 The phone connects **out** to the gateway (WebSocket over TLS). You never open a
 port on the phone. Only the app/phone HTTPS listener should be reachable
@@ -186,7 +186,19 @@ For a restored database, replace `/data/gateway.db` with its active path.
 
 ### Install HandsetBridge on the phone
 
-For a local Wi-Fi trial, [prepare the debug certificate and LAN address](#trying-it-without-a-domain-debug-build)
+**From a release (public gateway).** On the phone, download
+`HandsetBridge-<version>.apk` from
+[GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases). Check it
+against `SHA256SUMS` or with `scripts/release/verify-apk.sh` on a computer.
+Open it and allow your browser or file manager to install unknown apps. The
+release app accepts only publicly trusted certificates, such as the one
+`--domain` obtains. Android 13 and later may block SMS permissions for a
+sideloaded app. If so, open **Settings → Apps → HandsetBridge**, choose
+**⋮ → Allow restricted settings** and grant the permission again. Updates
+install over the previous version because every release is signed with the
+same key.
+
+**Debug build (private Wi-Fi trial or development).** For a local Wi-Fi trial, [prepare the debug certificate and LAN address](#trying-it-without-a-domain-debug-build)
 **before** building. A phone's `localhost` points to the phone itself. For a
 public gateway, use its HTTPS domain and skip the LAN changes.
 

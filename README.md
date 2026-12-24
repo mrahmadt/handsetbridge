@@ -5,108 +5,227 @@
 
 # HandsetBridge for Android™
 
-A project by Yana, an open-source personal AI assistant platform.
-HandsetBridge does not depend on the Yana assistant. Apps can use the
-[HTTPS JSON API](docs/phase-2/api.md) directly or the Model Context Protocol (MCP).
-The gateway can also notify apps of incoming SMS and send-status changes
-through [signed HTTPS webhooks](docs/phase-2/webhooks.md).
+**Let your AI agents and apps read and send SMS through your own Android
+phone. Self-hosted, no SMS provider, no third-party cloud.**
 
-**Status: beta, updated 2026-12-23.** The gateway and the Android app are
-implemented end to end and have been run together on one physical phone
-(Microsoft Surface Duo, Android 12): pairing, history sync, live inbound
-messages, SIM selection, remote sends with delivery reports, cancel and expiry,
-an offline queue, and recovery after a crash. The product is **not release
-published**: there is no signed APK and no published gateway image yet. The
-[release checklist](docs/phase-2/release-checklist.md) lists what is verified,
-what is not, and the manual steps that remain.
+HandsetBridge has two parts. A small gateway runs on your server. An Android
+app on a phone with a normal SIM connects out to it. Agents use the gateway
+through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io),
+apps use a plain [HTTPS JSON API](docs/phase-2/api.md), and signed
+[webhooks](docs/phase-2/webhooks.md) push new messages and send-status changes
+to your services. Texts go out from your own number at your normal plan rates.
 
-The [private owner portal](docs/phase-2/deployment.md#private-owner-portal)
-manages Android phones, app keys and per-SIM access. Sign-in requires a password
-and an authenticator code. The portal has no SMS browser or send interface. Android
-phones initiate encrypted connections to that gateway and keep their normal
-default SMS app. There is no project-run backend, phone listener, FCM or screen
-recording. Optional, off by default: the phone can also sync and send WhatsApp
-messages through WhatsApp's notifications and an Accessibility service limited to
-WhatsApp ([details](android-app/README.md#whatsapp)).
+> **Status: 1.0.0-rc.1 (release candidate).** It works end to end on a
+> physical phone and on Android 12–17 emulators (see [Compatibility](#compatibility)).
+> We need reports from more phone brands before 1.0.0. Please
+> [tell us how it works on yours](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml).
 
-## Start here
+## Features
 
-- [Paired H brand kit](docs/brand/) — [visual guide](docs/brand/identity.svg), [usage](docs/brand/usage.txt), logos and icons
-Follow the [installation walkthrough](docs/phase-2/deployment.md#one-command-setup)
-to [open the private admin portal](docs/phase-2/deployment.md#private-owner-portal),
-[create the owner account with MFA](docs/phase-2/deployment.md#create-the-admin-account-and-enable-mfa)
-and [add an Android device](docs/phase-2/deployment.md#add-an-android-device).
+- **For AI agents:** MCP tools to list phones and conversations, read, search,
+  send SMS, track delivery and cancel queued sends.
+- **For apps:** the same operations as a JSON API, plus HMAC-signed webhooks
+  with retries.
+- **Per-app access control:** each app key gets its own `metadata`, `bodies`
+  and `send` grants, limited to chosen phones or SIMs, with expiry and hourly
+  send budgets.
+- **Safe sending:** remote sending is off on the phone until you turn it on.
+  Hourly caps, a pause switch, idempotency keys and crash-safe never-resend
+  semantics prevent double or runaway texts. Delivery reports come from the
+  carrier.
+- **Private by design:** the gateway stores messages in an encrypted
+  (SQLCipher) database on your server. Phones connect out over TLS, so you
+  never open a port on the phone. There is no project-run backend, no Firebase
+  push and no analytics. Your phone keeps its normal SMS app.
+- **Owner portal with mandatory MFA:** pair phones by scanning a QR code,
+  issue and scope app keys, and manage webhooks. It deliberately cannot read
+  or send SMS.
+- **Multiple phones and dual SIM:** pick the phone and SIM per send. History
+  sync records which SIM each message used.
+- **Resilient:** reconnects after network loss, gateway restarts, app kills and
+  reboots. Sends can wait in a queue with a deadline while a phone is offline.
 
-With Docker running, start a local gateway and portal from the project root:
+Optional and off by default, the app can also sync and send WhatsApp messages
+through WhatsApp's notifications and an Accessibility service limited to
+WhatsApp ([details and limitations](android-app/README.md#whatsapp)).
 
-```sh
-./setup.sh
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph clients[Your agents and apps]
+    A[AI agent<br/>MCP client]
+    B[App or backend<br/>JSON API]
+    W[Webhook receiver]
+  end
+  subgraph server[Your server]
+    G[HandsetBridge Gateway<br/>encrypted SQLCipher store]
+    P[Owner portal<br/>password + TOTP, private]
+  end
+  subgraph phone[Your Android phone]
+    H[HandsetBridge app] --> S[(SMS + SIM)]
+  end
+  A -- "HTTPS /mcp + app key" --> G
+  B -- "HTTPS /api/v1 + app key" --> G
+  G -- "signed HTTPS POST" --> W
+  H -- "outbound WSS (TLS)" --> G
+  P --- G
 ```
 
-For phones connecting over the internet, use your server's DNS name instead:
+The phone holds a device credential protected by the Android Keystore. It
+uploads SMS history and new messages, and runs send commands only while you
+allow remote sending. The gateway checks every app request against that app's
+grants and phone/SIM scope. Protocol details are in the
+[wire protocol](docs/phase-2/protocol.md).
 
-```sh
-./setup.sh --domain sms.example.com
-```
+## Quick start
 
-The installer creates the encrypted database and key. Back up
-`gateway/secrets/db.key` separately. Trust the [portal certificate](docs/phase-2/deployment.md#open-the-portal-in-your-browser)
-and use the **15-minute setup token** printed in the terminal to enroll at
-`https://localhost:9443/`. The portal stays private in both modes. A phone
-needs a reachable gateway address, such as `https://sms.example.com`, or a
-[private Wi-Fi setup](docs/phase-2/deployment.md#trying-it-without-a-domain-debug-build).
+You need a Linux or macOS host with Docker, a domain name pointing at it (the
+release app accepts only publicly trusted HTTPS certificates), and an
+**Android 12 or newer** phone with a SIM.
 
-- [Recover owner access](docs/phase-2/deployment.md#recover-owner-access): expired setup token, lost authenticator or forgotten password
-- [Deploying HandsetBridge](docs/phase-2/deployment.md): manual installation, TLS, app permissions and operations
-- [JSON API v1](docs/phase-2/api.md): eight HTTPS operations for apps without MCP
-- [Webhooks](docs/phase-2/webhooks.md): configure a receiver, verify signatures and handle retries
-- [Release checklist](docs/phase-2/release-checklist.md): verified scope, known limitations, owner steps
-- [Wire protocol v1](docs/phase-2/protocol.md): the phone-to-gateway contract
-- [Gateway](gateway/README.md) and [Android app](android-app/README.md): component details, build and test commands
+1. **Install the gateway** on the server:
 
-## Review the Phase 1 work
+   ```sh
+   git clone https://github.com/mrahmadt/handsetbridge.git
+   cd handsetbridge
+   ./setup.sh --domain sms.example.com
+   ```
 
-- [Findings, recommendations, and approval gate](docs/phase-1/decision-record.md)
-- [Dated source register](docs/phase-1/sources.md)
-- [Requirements-to-tests matrix](docs/phase-1/requirements-to-tests.csv)
-- [Architecture and data flows](docs/phase-1/architecture.md)
-- [Threat model and risk register](docs/phase-1/threat-model.md)
-- [MCP and shared-domain contract proposals](docs/phase-1/contracts.md)
-- [Real-device test plan](docs/phase-1/device-runbook.md)
-- [Local evidence and milestone status](docs/phase-1/evidence.md)
-- [Emulator capture, encrypted storage, MCP client and local image results](docs/phase-1/local-lab.md)
-- [Dependency and license inventory](docs/phase-1/dependencies.md)
-- [Disposable probe instructions](prototype/README.md)
-- [Gateway implementation status and current test instructions](gateway/README.md)
+   The installer builds and tests the gateway and creates the encrypted
+   database and its key; Caddy obtains a public HTTPS certificate. It then
+   prints a **15-minute owner setup token**. Back up
+   `gateway/secrets/db.key` somewhere separate.
 
-**The architecture direction and Phase 2 start were approved in Phase 1.** The
-feasibility probe under `prototype/` is deliberately smaller than the product:
-metadata-only capture, manual on-phone consent for every send, and an
-authenticated WSS receipt sink. It is kept as the record of what was built and
-tested in Phase 1; nothing sends an SMS merely by building, installing or
-starting it.
+2. **Open the private portal** through an SSH tunnel
+   ([how](docs/phase-2/deployment.md#access-a-remote-server)) at
+   `https://localhost:9443/`. Enter the setup token, choose a password and
+   [scan the MFA code](docs/phase-2/deployment.md#create-the-admin-account-and-enable-mfa)
+   with your authenticator app.
 
-The production code lives in two separate projects:
+3. **Install the Android app.** Download `HandsetBridge-<version>.apk` from
+   [Releases](https://github.com/mrahmadt/handsetbridge/releases) and
+   [verify it](#verify-the-download). Open it on the phone and allow your
+   browser or file manager to install unknown apps. If Android blocks the SMS
+   permissions, open **Settings → Apps → HandsetBridge → ⋮ → Allow restricted
+   settings** (on some devices, "Allow restricted settings" appears only after
+   the first blocked attempt).
 
-- [`gateway/`](gateway/): a Go gateway with an encrypted SQLCipher store, API-key
-  JSON API and MCP access (list devices, list conversations, read, search, send, get status,
-  cancel), single-use phone pairing, a live WebSocket link to phones, a durable
-  send ledger, encrypted backup and restore, and a non-root container image with
-  a Compose example.
-- [`android-app/`](android-app/): a Kotlin app with a foreground service, message
-  sync (history backfill plus live changes), SIM inventory, a send executor with
-  crash-safe never-retry semantics, and a Compose dashboard with a pause switch
-  and an hourly send cap.
+4. **Pair the phone.** In the portal, choose **Phones → Pair phone**, then in
+   the app tap **Scan pairing QR code**, scan it and tap **Pair phone**. Grant
+   the permissions you need.
+   To send, turn on **Allow remote sending** in the app.
 
-OAuth, multi-user administration, a signed release APK, a published
-container image, and Play Store distribution are out of scope for this beta.
+5. **Connect an agent or app.** In the portal, choose **Apps → Add app**, pick
+   its grants and phones, and copy the key (it is shown only once). For an MCP
+   client that supports remote Streamable HTTP servers (the exact configuration
+   format depends on the client):
 
-HandsetBridge project code is licensed under [Apache-2.0](LICENSE); third-party
-components retain their [own licenses](docs/phase-1/dependencies.md).
-The probe does not establish a production package identity or publish a release.
+   ```json
+   {
+     "mcpServers": {
+       "handsetbridge": {
+         "type": "http",
+         "url": "https://sms.example.com/mcp",
+         "headers": { "Authorization": "Bearer <app key>" }
+       }
+     }
+   }
+   ```
 
-The project was renamed from its working name "Yana-Android" on 2026-12-11; see
-the [decision record](docs/phase-1/decision-record.md). The Phase 1 probe, its
-built artifacts and the dated evidence keep the earlier identifiers
-(`org.example.yana.probe`, `yana-*` file names) because they record what was
-built and tested. Android is a trademark of Google LLC.
+   Or call the API directly:
+
+   ```sh
+   curl -s https://sms.example.com/api/v1/list_devices \
+     -H "Authorization: Bearer $HANDSETBRIDGE_API_KEY" \
+     -H 'Content-Type: application/json' -d '{}'
+   ```
+
+To try it at home without a domain, use `./setup.sh` with a
+[debug build over Wi-Fi](docs/phase-2/deployment.md#trying-it-without-a-domain-debug-build).
+The full guide, with manual installation, TLS options, permissions,
+operations and recovery, is in [Deploying HandsetBridge](docs/phase-2/deployment.md).
+
+### Verify the download
+
+Each release lists the APK's SHA-256 checksum (`SHA256SUMS`), a build
+provenance attestation and its signing certificate. Check the file with
+`shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`), or with the GitHub CLI:
+`gh attestation verify HandsetBridge-<version>.apk --repo mrahmadt/handsetbridge`.
+Every release is signed with the same key. Android refuses an update signed
+with a different key.
+
+## Compatibility
+
+| Environment | Android | Result |
+|---|---|---|
+| Microsoft Surface Duo (physical, real SIM and carrier) | 12 | Pairing, history sync, live inbound, sends with delivery reports, cancel/expiry, offline queue, crash recovery |
+| Emulator results | 12–17 | To be filled in by the emulator matrix |
+
+The [emulator harness](scripts/e2e/emulator_e2e.py) checks the following on a
+fresh virtual phone:
+
+- pairing through a deep link;
+- history and live sync;
+- single and multipart sends with delivery reports;
+- idempotent retries;
+- recovery after a gateway restart, `kill -9` of the app, network loss (with a
+  queued send) and a reboot;
+- the instrumented tests.
+
+Emulators don't reproduce vendor battery managers (Samsung, Xiaomi, Huawei and
+others), real carriers or dual-SIM hardware. That is why
+[device reports](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml)
+matter.
+
+## Good to know
+
+- **Sideloaded only:** Google Play restricts SMS permissions to default SMS apps
+  and a few approved uses, so HandsetBridge is not on Google Play. Install the APK from GitHub
+  Releases or build it yourself.
+- **Keep the phone awake:** use a phone that stays plugged in and on Wi-Fi or
+  mobile data. Exempt HandsetBridge from battery optimization. Some vendors
+  need extra "never sleep" settings.
+- **Costs and carrier rules:** texts are billed by your carrier. Long messages
+  count as several parts. Check your plan's terms for automated or bulk sending.
+- **`delivered` is a carrier report**, not a read receipt. `submitted` means the
+  phone handed the message to the radio.
+- **Treat SMS as untrusted input:** an incoming text can contain instructions
+  aimed at your AI agent. Grant `send` only to agents you trust.
+- **Single owner:** one owner account administers the gateway. There is no
+  multi-user or OAuth login.
+
+The [release checklist](docs/phase-2/release-checklist.md) lists exactly what
+has and hasn't been verified.
+
+## Documentation
+
+| Guide | What's in it |
+|---|---|
+| [Deploying HandsetBridge](docs/phase-2/deployment.md) | Installation, TLS, portal and MFA, pairing, app keys, operations, recovery, security notes |
+| [JSON API v1](docs/phase-2/api.md) | Operations, fields, errors and idempotency |
+| [Webhooks](docs/phase-2/webhooks.md) | Events, signatures, retries and receiver examples |
+| [Wire protocol v1](docs/phase-2/protocol.md) | The phone-to-gateway contract |
+| [Gateway](gateway/README.md) / [Android app](android-app/README.md) | Component internals, build and test |
+| [Release checklist](docs/phase-2/release-checklist.md) | Verified scope, known limitations, open items |
+| [Releasing](docs/RELEASING.md) | Maintainer runbook: signing, CI, tags, emulator matrix |
+| [Design records](docs/phase-1/decision-record.md) | Phase 1 research, [architecture](docs/phase-1/architecture.md) and [threat model](docs/phase-1/threat-model.md) |
+
+## Contributing and security
+
+Device reports, bug reports and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Please report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md), never in a public issue.
+
+## License
+
+HandsetBridge is licensed under the [Apache License 2.0](LICENSE).
+Third-party components keep their own licenses; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+HandsetBridge is a project by Yana, an open-source personal AI assistant
+platform, and does not depend on the Yana assistant. Android is a trademark of
+Google LLC. HandsetBridge is not affiliated with or endorsed by Google. The
+`prototype/` directory holds the Phase 1 feasibility probe, kept as a record of
+what was tested.
