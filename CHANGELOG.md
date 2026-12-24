@@ -54,6 +54,12 @@ before 1.0.0.
   hourly cap and a pause switch, and runs a crash-safe executor that never
   sends a command twice.
 - Delivery reports for single and multipart SMS.
+- Android 17 support: when the gateway resolves to a private or local
+  address, pairing first asks for local network access, which Android 17
+  requires. The dashboard lists the permission too.
+- On Android 15 and later, a sideloaded install must use **Allow restricted
+  settings** before SMS access can be granted; the app explains the step when
+  Android blocks it.
 - No cloud backup or device transfer of credentials or synced messages.
 - Optional, off by default: WhatsApp sync and send through WhatsApp
   notifications and an Accessibility service limited to WhatsApp (see the

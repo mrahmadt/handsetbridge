@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrahmadt.handsetbridge.R
 import io.github.mrahmadt.handsetbridge.app.BridgeSettings
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
+import io.github.mrahmadt.handsetbridge.net.LocalNetwork
 import io.github.mrahmadt.handsetbridge.whatsapp.WhatsAppNotificationListener
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -76,6 +77,17 @@ import kotlin.math.roundToInt
 private enum class Need { RUNTIME, BATTERY }
 
 private const val BATTERY_KEY = "battery_exemption"
+
+// Android 15+ blocks SMS permissions for apps installed from a downloaded file until the owner allows them.
+private fun restrictedHint(spec: PermissionSpec): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+        spec.permission in setOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
+    ) {
+        "\n\nIf Android said access was denied, first tap ⋮ in App info and choose Allow restricted " +
+            "settings, then allow SMS under Permissions."
+    } else {
+        ""
+    }
 
 private data class PermissionSpec(
     val permission: String,
@@ -228,7 +240,7 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
             onDismissRequest = { rationale = null },
             icon = { Icon(painterResource(R.drawable.ic_access), contentDescription = null) },
             title = { Text(spec.title) },
-            text = { Text(spec.rationale) },
+            text = { Text(if (permanentlyDenied(spec)) spec.rationale + restrictedHint(spec) else spec.rationale) },
             confirmButton = {
                 TextButton(onClick = {
                     rationale = null
@@ -371,6 +383,17 @@ private fun permissionSpecs(grants: Grants): List<PermissionSpec> = buildList {
                 "Android requires a notification while HandsetBridge keeps its connection open. Without this " +
                     "permission it still runs, but you cannot see its status.",
                 grants.notifications,
+            ),
+        )
+    }
+    if (Build.VERSION.SDK_INT >= LocalNetwork.REQUIRED_FROM_SDK) {
+        add(
+            PermissionSpec(
+                LocalNetwork.PERMISSION, Need.RUNTIME, "Local network",
+                "Needed only if your gateway is on your home or office network.",
+                "Android blocks connections to devices on your local network unless you allow it. HandsetBridge " +
+                    "uses this only to reach your own gateway when it has a local address.",
+                grants.localNetwork,
             ),
         )
     }

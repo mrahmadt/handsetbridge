@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.mrahmadt.handsetbridge.PairingLink
 import io.github.mrahmadt.handsetbridge.R
+import io.github.mrahmadt.handsetbridge.net.LocalNetwork
+import kotlinx.coroutines.launch
 
 @Composable
 fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
@@ -50,6 +53,10 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         scanning = granted
         scanError = if (granted) null else "Camera access is off. Allow it in Android settings or paste the pairing link below."
+    }
+    val scope = rememberCoroutineScope()
+    val localNetworkPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.pair() else viewModel.onLocalNetworkDenied()
     }
 
     fun prefill(raw: String): Boolean {
@@ -155,7 +162,15 @@ fun PairingScreen(viewModel: BridgeViewModel, modifier: Modifier = Modifier) {
                 enabled = !pairing,
             )
             Button(
-                onClick = viewModel::pair,
+                onClick = {
+                    scope.launch {
+                        if (viewModel.needsLocalNetworkPermission()) {
+                            localNetworkPermission.launch(LocalNetwork.PERMISSION)
+                        } else {
+                            viewModel.pair()
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !pairing,
             ) {

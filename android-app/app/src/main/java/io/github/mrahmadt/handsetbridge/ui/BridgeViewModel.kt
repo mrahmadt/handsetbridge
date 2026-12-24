@@ -2,11 +2,13 @@ package io.github.mrahmadt.handsetbridge.ui
 
 import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.mrahmadt.handsetbridge.PairingCredentials
@@ -17,6 +19,7 @@ import io.github.mrahmadt.handsetbridge.app.BridgeApp
 import io.github.mrahmadt.handsetbridge.app.BridgeGraph
 import io.github.mrahmadt.handsetbridge.app.BridgeSettingsValues
 import io.github.mrahmadt.handsetbridge.net.ConnectionStatus
+import io.github.mrahmadt.handsetbridge.net.LocalNetwork
 import io.github.mrahmadt.handsetbridge.net.Tick
 import io.github.mrahmadt.handsetbridge.protocol.SimInfo
 import io.github.mrahmadt.handsetbridge.sync.MetaKeys
@@ -56,6 +59,7 @@ data class Grants(
     val whatsAppInstalled: Boolean = false,
     val notificationAccess: Boolean = false,
     val whatsAppAccessibility: Boolean = false,
+    val localNetwork: Boolean = true,
 )
 
 data class DashboardState(
@@ -155,6 +159,23 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun localNetworkAllowed(): Boolean =
+        Build.VERSION.SDK_INT < LocalNetwork.REQUIRED_FROM_SDK ||
+            ContextCompat.checkSelfPermission(getApplication(), LocalNetwork.PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /** True when Android would block the connection to this gateway until local network access is allowed. */
+    suspend fun needsLocalNetworkPermission(): Boolean {
+        if (pairing || localNetworkAllowed()) return false
+        val url = gatewayUrl
+        return withContext(Dispatchers.IO) { LocalNetwork.gatewayIsLocal(url) }
+    }
+
+    fun onLocalNetworkDenied() {
+        graph.settings.markRequested(LocalNetwork.PERMISSION)
+        pairingError = "This gateway is on your local network, and Android blocks that until you allow it. Open " +
+            "Settings > Apps > HandsetBridge > Permissions, allow local network access, then tap Pair phone again."
+    }
+
     fun pair() {
         if (pairing) return
         val days = historyDays.toIntOrNull()
@@ -246,6 +267,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             whatsAppInstalled = permissions.whatsAppInstalled(),
             notificationAccess = permissions.hasNotificationAccess(),
             whatsAppAccessibility = permissions.hasWhatsAppAccessibility(),
+            localNetwork = localNetworkAllowed(),
         )
         val progress = graph.sync.progress()
         val (pendingRows, lastSync, recent) = graph.store.read {
