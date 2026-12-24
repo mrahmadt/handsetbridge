@@ -55,6 +55,10 @@ class Failure(Exception):
     pass
 
 
+class Fatal(Failure):
+    """Stops wait_for immediately instead of polling until the timeout."""
+
+
 def log(message: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
 
@@ -76,6 +80,8 @@ def wait_for(what: str, predicate, timeout: float, interval: float = 2.0):
             value = predicate()
             if value:
                 return value
+        except Fatal:
+            raise
         except Exception as error:  # noqa: BLE001 - keep polling, report the last error
             last_error = error
         time.sleep(interval)
@@ -280,6 +286,12 @@ class Harness:
         subprocess.run([self.sdk.avdmanager, "create", "avd", "-n", self.avd, "-k", self.args.image,
                         "-d", self.args.device_profile, "--force"], input="no\n", text=True, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Device profiles reserve up to 10 GB of userdata, and the emulator refuses to start
+        # without about 12 GB free. The tests need far less.
+        avd_home = Path(os.environ.get("ANDROID_AVD_HOME") or Path.home() / ".android" / "avd")
+        config = avd_home / f"{self.avd}.avd" / "config.ini"
+        lines = [line for line in config.read_text().splitlines() if not line.startswith("disk.dataPartition.size")]
+        config.write_text("\n".join(lines + [f"disk.dataPartition.size={self.args.data_partition}"]) + "\n")
 
     def start_emulator(self) -> None:
         log(f"booting {self.avd} as {self.device.serial}")
@@ -288,8 +300,15 @@ class Harness:
                 [self.sdk.emulator, "-avd", self.avd, "-port", str(self.device.port), "-no-window", "-no-audio",
                  "-no-boot-anim", "-no-snapshot", "-wipe-data", "-gpu", "swiftshader_indirect",
                  "-memory", "2048"], stdout=log_file, stderr=subprocess.STDOUT)
+        wait_for("emulator to boot", self.emulator_booted, self.args.boot_timeout, 3)
         self.device.wait_boot(self.args.boot_timeout)
         log(f"booted Android {self.device.release()} (SDK {self.device.sdk_int()})")
+
+    def emulator_booted(self) -> bool:
+        if self.emulator_process.poll() is not None:
+            tail = (self.work / "emulator.log").read_text(errors="replace").strip().splitlines()[-3:]
+            raise Fatal(f"emulator exited with {self.emulator_process.returncode}: " + " | ".join(tail))
+        return self.device.booted()
 
     def install_and_pair(self, apk: Path) -> str:
         d = self.device
@@ -301,11 +320,19 @@ class Harness:
         link = self.gateway.pairing_link()
         d.shell(f"am start -W -a android.intent.action.VIEW -d '{link}' {PACKAGE}")
         d.tap_text("Pair phone", timeout=90)
+        lnp = ""
+        if d.sdk_int() >= 37:
+            # Android 17 asks for local network access because the test gateway is at 10.0.2.2.
+            d.tap_text("Allow", timeout=60, scroll=False)
+            dump = d.shell(f"dumpsys package {PACKAGE}")
+            if "android.permission.ACCESS_LOCAL_NETWORK: granted=true" not in dump:
+                raise Failure("local network permission was not granted")
+            lnp = "; local network permission requested and granted"
         wait_for("device online after pairing", self.gateway.online, 120)
         self.ids["device_id"] = self.gateway.device()["device_id"]
         sims = wait_for("SIM inventory", lambda: self.gateway.device()["sims"], 120)
         self.ids["sim_id"] = sims[0]["sim_id"]
-        return f"{len(sims)} SIM(s), carrier {sims[0].get('carrier')!r}"
+        return f"{len(sims)} SIM(s), carrier {sims[0].get('carrier')!r}{lnp}"
 
     # ---- checks ------------------------------------------------------------------------------
     def check(self, name: str, fn) -> bool:
@@ -399,10 +426,8 @@ class Harness:
         pid = d.app_pid()
         if not pid:
             raise Failure("app process not running")
-        d.adb("root", check=False, timeout=60)
-        time.sleep(3)
-        d.adb("wait-for-device", timeout=60)
-        d.shell(f"kill -9 {pid}")
+        # run-as kills as the app's own UID, so it also works on Play Store images where adb cannot be root.
+        d.shell(f"run-as {PACKAGE} kill -9 {pid}")
         started = time.monotonic()
         wait_for("service restarted and reconnected",
                  lambda: d.app_pid() not in ("", pid) and self.gateway.online(), 300, 3)
@@ -529,6 +554,7 @@ def main() -> int:
     parser.add_argument("--work", help="scratch directory (default: a new temporary directory)")
     parser.add_argument("--report", help="where to write the JSON report (default: <work>/report.json)")
     parser.add_argument("--boot-timeout", type=float, default=900)
+    parser.add_argument("--data-partition", default="4G", help="AVD userdata size (default 4G)")
     parser.add_argument("--instrumented", action="store_true", help="also run connectedDebugAndroidTest")
     parser.add_argument("--keep", action="store_true", help="leave the emulator, AVD and gateway for debugging")
     args = parser.parse_args()
