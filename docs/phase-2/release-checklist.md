@@ -1,7 +1,8 @@
 # Release checklist
 
-**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The Android
-candidate is `702eb39` (2026-12-24). Its gateway is unchanged from `32e5965`.
+**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The signed APK
+and matching gateway image were built from `8f4215a`. The Android app code
+is unchanged from `702eb39`.
 The owner-signed download still needs a successful pairing and send over
 publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this release.
 
@@ -21,9 +22,9 @@ publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this rele
 | Typed pairing link | Android 17 debug emulator: entering a gateway link in stages kept the input intact until the last code character. The app filled in the URL and all 65 code characters. No registration before **Pair phone**; one online device after confirmation and Nearby devices permission. |
 | In-app QR pairing | Android 16 emulator with a virtual camera and isolated gateway: camera denial and manual fallback, Back, rejection of an authenticator QR, portal QR autofill, no registration until confirmation, then online. No SMS permissions granted. Physical camera scanning remains unverified. |
 | Android: instrumented test (`androidTest`, 1 test: Keystore-encrypted credential round trip) | Passes on the Surface Duo (run with `am instrument`) and, through `connectedDebugAndroidTest`, on all six emulators below. |
-| Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3. A throwaway signer passed `apksigner` and `scripts/release/verify-apk.sh` with its independently recorded fingerprint. Wrong fingerprint, wrong version and a debug APK were rejected. Partial signing configuration fails the build. |
+| Android: release build | `versionName` 1.0.0-rc.1, `versionCode` 3. The owner-signed APK passed `apksigner` and `scripts/release/verify-apk.sh` against the [recorded certificate fingerprint](../../README.md#verify-the-download). Earlier checks rejected a wrong fingerprint, wrong version and debug APK. Partial signing configuration fails the build. |
 | Release APK contents | Checked manifest, resources and DEX. SMS components present; no cleartext, backup, development CA override, WhatsApp package query, wake lock, notification listener, Accessibility service or experimental implementation classes. |
-| Signed APK installation | The same temporary-key APK from `702eb39` installed on Android 16 and 17 emulators. On both, the installed SHA-256 matched the input, the app rejected the private test CA and no phone registered. This negative test does not exercise successful pairing. |
+| Signed APK installation | Android 16 and 17 emulators installed the owner-signed APK through Files (details below). In separate `adb install` runs, both rejected the private test CA and no phone registered. All four installations matched the original APK SHA-256. |
 | Local release scripts | `shellcheck --severity=warning` passed. The APK and gateway checks run locally; publication is manual. |
 | Security review | An AI-agent review of the gateway, portal, pairing and Android client found no critical, high or medium issues. Low findings: the pairing limit was shared by all clients behind a proxy (fixed) and the portal sign-in limit is owner-wide (accepted; see limitations). This is not a penetration test. |
 
@@ -72,6 +73,18 @@ signatures, timestamps and event IDs for one test event, five incoming SMS
 (including one received offline) and 16 status events. Each of four sends
 produced `queued`, `dispatched`, `submitted` and `delivered`. Pre-pairing
 history produced no event.
+
+**Owner-signed APK, 2026-12-25.** SHA-256:
+`ba678f13a00d157b3f1012b2289606587947f54619865b54785615ba5c99be63`.
+On fresh, offline Android 16 and 17 emulators, we copied the APK to the
+Download folder and opened it through Files. Android 17 returned to the
+list from the Downloads shortcut, but opening the file from internal storage
+started the system installer. On both versions, denying camera access left
+manual pairing available. After **Only this time**, a virtual camera scanned
+a synthetic QR code and filled in the expected HTTPS address and 65-character
+masked code. The app stayed on the confirmation screen without SMS permissions.
+This did not test a browser download, an online Play Protect scan, a physical
+camera or successful registration.
 
 **Installed from a downloaded file** (Files app and the system package
 installer, `packageSource=3`, debug builds):

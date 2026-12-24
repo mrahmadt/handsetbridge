@@ -190,8 +190,10 @@ For a restored database, replace `/data/gateway.db` with its active path.
 `HandsetBridge-<version>.apk` from
 [GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases).
 [Verify the download](../../README.md#verify-the-download) on a computer first.
-Open it and allow your browser or file manager to install unknown apps. If
-Google Play Protect shows **App scan recommended**, choose **Scan app**.
+Open it and allow your browser or file manager to install unknown apps if
+prompted. If tapping the APK in **Downloads** returns you to the list on
+Android 17, open **Files → Internal storage → Download** and tap the APK
+there. If Google Play Protect shows **App scan recommended**, choose **Scan app**.
 The release app requires a publicly trusted certificate, such as the one
 `--domain` obtains. On Android
 15 and later, SMS access needs one extra step for an app installed this way;

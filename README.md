@@ -175,9 +175,12 @@ identify the signer. Android requires the same signing identity for updates.
 
 ## Compatibility
 
-These results are from **debug builds**. A release APK signed with a temporary
-key also installed on Android 16 and 17 and rejected an untrusted gateway. That
-check stops before pairing and doesn't establish that the final APK can send SMS.
+The **signed 1.0.0-rc.1 APK** installed through Files on Android 16 and 17
+emulators. Both scanned a test QR code and filled in the pairing details.
+In separate checks, both rejected an untrusted gateway without registering.
+Pairing and sending over publicly trusted HTTPS still need testing with this APK.
+
+The following results are from **debug builds**:
 
 | Environment | Android | Result |
 |---|---|---|
