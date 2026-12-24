@@ -407,10 +407,14 @@ trust the gateway's certificate (a private CA or pinned self-signed certificate
 on the internal network is fine). Forward WebSocket upgrades on `/phone/ws` and
 disable response buffering. Two behaviours to know:
 
-- Pairing attempts are rate limited per TCP peer address and `X-Forwarded-For`
-  is ignored, so every client behind the proxy shares one budget (10 attempts per
-  minute). That is a deliberate fail-safe; it also means a noisy client can slow
-  pairing for everyone.
+- Pairing attempts are rate limited per client (10 attempts per minute; IPv6
+  clients are grouped by /64). When the TCP peer is a loopback or private
+  address, such as the bundled Caddy, the gateway uses the **rightmost**
+  `X-Forwarded-For` entry as the client. Your proxy must therefore set or append
+  that header with the real client address (Caddy and nginx's
+  `$proxy_add_x_forwarded_for` do). Direct public peers can't influence it.
+  Clients on the same private network could spoof it, but that only evades the
+  limiter: pairing codes are single-use 256-bit secrets.
 - Allow `/phone/pair` and `/phone/ws`, plus only the app endpoints you need:
   `/mcp` and/or `/api/v1/*`, optionally `/healthz`. Deny every other path.
   Never forward the private administration listener through this proxy.

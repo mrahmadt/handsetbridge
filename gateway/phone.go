@@ -9,7 +9,9 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -258,12 +260,35 @@ func mountPhoneRoutes(mux *http.ServeMux, repo PhoneRepository, hub *phoneHub, l
 	})))
 }
 
+// remoteHost is the client identity used for per-address rate limits. Behind a
+// reverse proxy on a loopback or private address, such as the bundled Caddy, every
+// request arrives from the proxy, so the rightmost X-Forwarded-For entry (the one
+// that proxy wrote) is used instead. Public peers cannot supply the header. IPv6
+// clients are grouped by /64, the smallest block a single subscriber usually gets.
 func remoteHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	client := peer
+	if peer.IsLoopback() || peer.IsPrivate() {
+		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
+			entries := strings.Split(values[len(values)-1], ",")
+			if forwarded, err := netip.ParseAddr(strings.TrimSpace(entries[len(entries)-1])); err == nil {
+				client = forwarded.Unmap()
+			}
+		}
+	}
+	if client.Is6() {
+		prefix, _ := client.WithZone("").Prefix(64)
+		return prefix.String()
+	}
+	return client.String()
 }
 
 func decodeStrictJSON(r *http.Request, destination any) error {

@@ -275,9 +275,10 @@ Keep the original database until recovery is verified.
   repeating the same code and `request_id` within 15 minutes, before the device
   has ever opened `/phone/ws`, rotates the device secret and returns the same
   device and stream again; otherwise a consumed code is `401`. Attempts are
-  limited per remote address (10 per minute) with `429` and `Retry-After`.
-  The limiter keys on the TCP peer address and ignores `X-Forwarded-For`, so
-  clients behind one proxy or Docker NAT share a budget.
+  limited per client address (10 per minute; IPv6 by /64) with `429` and
+  `Retry-After`. When the TCP peer is a loopback or private address (the bundled
+  Caddy or another local reverse proxy), the limiter keys on the rightmost
+  `X-Forwarded-For` entry; public peers cannot set it.
 - `GET /phone/ws` authenticates a device bearer credential in the upgrade
   header and speaks protocol v1: `hello` / `hello_ack`, pipelined
   `message.upsert` frames acknowledged cumulatively with `ack` after commit,

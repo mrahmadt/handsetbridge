@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -121,6 +122,32 @@ func TestPairingIsRateLimitedPerRemoteAddress(t *testing.T) {
 	valid := phonePairRequest{PairingCode: h.newCode(), DeviceName: "Synthetic phone", HistoryDays: 30}
 	if response, _ := h.postPair(valid); response.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("limited address got %d", response.StatusCode)
+	}
+}
+
+func TestRemoteHostTrustsForwardedForOnlyFromPrivateProxies(t *testing.T) {
+	for _, tc := range []struct {
+		name, peer, forwarded, want string
+	}{
+		{"direct public client ignores the header", "203.0.113.5:4000", "198.51.100.7", "203.0.113.5"},
+		{"bundled proxy on a private network", "172.18.0.3:5555", "198.51.100.7", "198.51.100.7"},
+		{"appending proxy: rightmost entry wins", "127.0.0.1:5555", "192.0.2.66, 198.51.100.7", "198.51.100.7"},
+		{"private peer without a header", "10.0.0.2:5555", "", "10.0.0.2"},
+		{"malformed header falls back to the peer", "10.0.0.2:5555", "not-an-ip", "10.0.0.2"},
+		{"IPv6 clients share a /64 budget", "[::1]:5555", "2001:db8:1:2::5", "2001:db8:1:2::/64"},
+		{"direct IPv6 peer", "[2001:db8:1:2::6]:4000", "", "2001:db8:1:2::/64"},
+		{"IPv4-mapped peer", "[::ffff:203.0.113.5]:4000", "198.51.100.7", "203.0.113.5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/phone/pair", nil)
+			r.RemoteAddr = tc.peer
+			if tc.forwarded != "" {
+				r.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
+			if got := remoteHost(r); got != tc.want {
+				t.Fatalf("remoteHost = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

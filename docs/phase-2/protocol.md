@@ -285,8 +285,10 @@ Request adds an optional `request_id` (lowercase UUID). Response is unchanged.
   the same `device_id`/`stream_id`. Otherwise a consumed code is
   `401 invalid or expired pairing code`. This repairs the "response lost after
   the code was consumed" case without allowing a second device.
-- Pairing attempts are rate-limited per remote address (default 10 per minute,
-  then 429 with `Retry-After`).
+- Pairing attempts are rate-limited per client address (default 10 per minute,
+  then 429 with `Retry-After`). IPv6 clients are grouped by /64. Behind a proxy
+  on a loopback or private address, the rightmost `X-Forwarded-For` entry is
+  the client.
 - The portal's pairing QR encodes the same link printed by
   `create-pairing-code --origin https://host`:
   `handsetbridge://pair?origin=<url-encoded origin>&code=<code>`. Scanning,
