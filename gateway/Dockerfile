@@ -29,18 +29,37 @@ RUN go test -race -tags 'libsqlite3 sqlite_omit_load_extension' -count=1 ./... &
     go vet -tags 'libsqlite3 sqlite_omit_load_extension' ./...
 
 FROM test AS build
+ARG VERSION=dev
+COPY --from=check /native/LICENSE.md /out/licenses/sqlcipher/LICENSE.md
+COPY --from=check /native/SQLITE_LICENSE.md /out/licenses/sqlite/SQLITE_LICENSE.md
 RUN go build -tags 'libsqlite3 sqlite_omit_load_extension' \
-    -trimpath -ldflags="-s -w" -o /out/handsetbridge-gateway ./cmd/handsetbridge-gateway
+    -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/handsetbridge-gateway ./cmd/handsetbridge-gateway \
+    && cp "$(go env GOROOT)/LICENSE" /out/licenses/go-LICENSE \
+    && go list -tags 'libsqlite3 sqlite_omit_load_extension' -deps \
+       -f '{{with .Module}}{{if not .Main}}{{.Path}}|{{.Dir}}{{end}}{{end}}' ./cmd/handsetbridge-gateway \
+       | sort -u | while IFS='|' read -r path dir; do \
+           mkdir -p "/out/licenses/$path" \
+           && find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) \
+              -exec cp {} "/out/licenses/$path/" \; \
+           && ls "/out/licenses/$path" | grep -q . || { echo "no license file for $path" >&2; exit 1; }; \
+         done
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="HandsetBridge Gateway" \
+      org.opencontainers.image.description="Self-hosted gateway that lets AI agents and apps use SMS on your own Android phones" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
 RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     ca-certificates curl libssl3 \
+    && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 handsetbridge \
     && useradd --system --uid 10001 --gid handsetbridge --home-dir /data --no-create-home handsetbridge \
     && mkdir -p /data /tls /secrets /opt/vault/lib \
     && chown 10001:10001 /data /secrets \
     && chmod 0700 /data /secrets
 COPY --from=build /out/handsetbridge-gateway /usr/local/bin/handsetbridge-gateway
+COPY --from=build /out/licenses /usr/share/licenses/handsetbridge-gateway
 COPY --from=check /opt/vault/lib/libsqlite3.so /opt/vault/lib/libsqlite3.so
 ENV LD_LIBRARY_PATH=/opt/vault/lib
 WORKDIR /data
