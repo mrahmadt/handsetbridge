@@ -14,6 +14,32 @@ import (
 	"handsetbridge.local/gateway"
 )
 
+func TestHelpAndVersionPrintUsageAndSucceed(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
+		stdout.Reset()
+		if err := run(args, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "create-pairing-code") {
+			t.Fatalf("%v: err=%v output=%q", args, err, stdout.String())
+		}
+	}
+	stdout.Reset()
+	if err := run([]string{"create-api-key", "--help"}, &stdout, &stderr); err != nil ||
+		!strings.Contains(stdout.String(), "create-api-key") || !strings.Contains(stdout.String(), "-grants") {
+		t.Fatalf("subcommand help: err=%v output=%q", err, stdout.String())
+	}
+	stdout.Reset()
+	if err := run([]string{"serve", "-h"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "-admin-listen") {
+		t.Fatalf("serve help: err=%v output=%q", err, stdout.String())
+	}
+	stdout.Reset()
+	if err := run([]string{"version"}, &stdout, &stderr); err != nil || strings.TrimSpace(stdout.String()) != "handsetbridge-gateway "+version {
+		t.Fatalf("version: err=%v output=%q", err, stdout.String())
+	}
+	if err := run([]string{"init", "--no-such-flag"}, &stdout, &stderr); err == nil {
+		t.Fatal("unknown flags must still fail")
+	}
+}
+
 func TestParseGrants(t *testing.T) {
 	grants, err := parseGrants("metadata, bodies,send")
 	if err != nil {

@@ -28,11 +28,62 @@ func main() {
 	}
 }
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `usage: handsetbridge-gateway <command> [flags]
+
+Commands:
+  init                 create the encrypted database and its private key file
+  setup-admin          print a 15-minute owner setup token for the private portal
+  create-api-key       issue an app key (shown once)
+  revoke-api-key       revoke an app key
+  create-pairing-code  issue a single-use phone pairing code or link
+  list-devices         list paired phones
+  revoke-device        revoke a paired phone
+  backup, restore      write or restore an encrypted snapshot
+  serve                run the gateway
+  version              print the version
+
+Run "handsetbridge-gateway <command> --help" for a command's flags.
+`
+
+// errHelpShown reports that --help output was printed; run treats it as success.
+var errHelpShown = errors.New("help shown")
+
+// helpOutput receives --help text; run points it at its stdout.
+var helpOutput io.Writer = os.Stdout
+
+func parseFlags(flags *flag.FlagSet, args []string) error {
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintf(helpOutput, "usage: handsetbridge-gateway %s [flags]\n\nFlags:\n", flags.Name())
+		flags.SetOutput(helpOutput)
+		flags.PrintDefaults()
+		return errHelpShown
+	}
+	return err
+}
+
 func run(args []string, stdout, stderr io.Writer) error {
+	helpOutput = stdout
+	if err := runCommand(args, stdout, stderr); !errors.Is(err, errHelpShown) {
+		return err
+	}
+	return nil
+}
+
+func runCommand(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: handsetbridge-gateway <init|setup-admin|create-api-key|revoke-api-key|create-pairing-code|list-devices|revoke-device|backup|restore|serve> [flags]")
+		return errors.New(strings.TrimSpace(usage))
 	}
 	switch args[0] {
+	case "-h", "-help", "--help", "help":
+		_, err := io.WriteString(stdout, usage)
+		return err
+	case "version", "--version":
+		_, err := fmt.Fprintln(stdout, "handsetbridge-gateway", version)
+		return err
 	case "init":
 		return initDatabase(args[1:], stdout)
 	case "setup-admin":
@@ -52,7 +103,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "backup", "restore":
 		return backupOrRestore(args[0], args[1:], stdout)
 	default:
-		return fmt.Errorf("unknown command %q; expected init, setup-admin, create-api-key, revoke-api-key, create-pairing-code, list-devices, revoke-device, backup, restore, or serve", args[0])
+		return fmt.Errorf("unknown command %q; run \"handsetbridge-gateway --help\" for the list", args[0])
 	}
 }
 
@@ -64,7 +115,7 @@ func setupAdmin(args []string, stdout io.Writer) error {
 	reset := flags.Bool("reset-mfa", false, "invalidate existing password, authenticator and session")
 	ifNeeded := flags.Bool("if-needed", false, "keep an enrolled owner unchanged")
 	origin := flags.String("origin", "", "initial phone-facing HTTPS origin")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *ifNeeded && *reset {
@@ -98,7 +149,7 @@ func backupOrRestore(operation string, args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "database path; restore requires a new file")
 	keyPath := flags.String("key-file", "", "private database key file; never included in backup")
 	snapshotPath := flags.String("snapshot", "", "snapshot directory; backup requires a new directory")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" || *snapshotPath == "" {
@@ -136,7 +187,7 @@ func initDatabase(args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "new private 32-byte database key file")
 	ifMissing := flags.Bool("if-missing", false, "leave an existing database and key in place")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" {
@@ -208,7 +259,7 @@ func createAPIKey(args []string, stdout io.Writer) error {
 	clientName := flags.String("client-name", "", "human-readable client name")
 	grantsValue := flags.String("grants", "metadata", "comma-separated grants: metadata,bodies,send")
 	expiresIn := flags.Duration("expires-in", 0, "optional expiry duration, for example 720h")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" || strings.TrimSpace(*clientName) == "" {
@@ -262,7 +313,7 @@ func createPairingCode(args []string, stdout io.Writer) error {
 	keyPath := flags.String("key-file", "", "private database key file")
 	expiresIn := flags.Duration("expires-in", 10*time.Minute, "pairing code lifetime, up to 1h")
 	origin := flags.String("origin", "", "optional gateway origin, for example https://gateway.example:8443; also prints a handsetbridge://pair link")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" {
@@ -310,7 +361,7 @@ func revokeAPIKey(args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "private database key file")
 	keyID := flags.String("key-id", "", "key ID printed by create-api-key")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" || *keyID == "" {
@@ -335,7 +386,7 @@ func listDevices(args []string, stdout io.Writer) error {
 	flags.SetOutput(io.Discard)
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "private database key file")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" {
@@ -381,7 +432,7 @@ func revokeDevice(args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "private database key file")
 	deviceID := flags.String("device-id", "", "device ID from list-devices")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" || *deviceID == "" {
@@ -411,7 +462,7 @@ func serve(args []string, stderr io.Writer) error {
 	listenAddress := flags.String("listen", "127.0.0.1:8443", "HTTPS listener; loopback by default")
 	adminAddress := flags.String("admin-listen", "", "separate private HTTPS listener for the owner portal, e.g. 127.0.0.1:9443")
 	maxSends := flags.Int("max-sends-per-hour", 60, "per-user hourly send budget counted from the ledger; must be at least 1")
-	if err := flags.Parse(args); err != nil {
+	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	if *dbPath == "" || *keyPath == "" || *certPath == "" || *tlsKeyPath == "" {
@@ -432,6 +483,7 @@ func serve(args []string, stderr io.Writer) error {
 	}
 	defer vault.Close()
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger.Info("starting HandsetBridge gateway", "version", version)
 	options := []gateway.HandlerOption{gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx)}
 	var admin *gateway.Admin
 	if *adminAddress != "" {
