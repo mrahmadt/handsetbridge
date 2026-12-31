@@ -119,6 +119,22 @@ SMS to the owner's own number, driven through real MCP calls and the real UI.
 | Reverse proxy (Caddy 2) | Pairing, WebSocket, a delivered send, and automatic reconnect within about 5 s after the proxy was stopped and started. Non-allowlisted paths returned 404. |
 | Revoke device | The device disappears from MCP lists and cannot be sent to; history stays readable and is marked `revoked`. |
 
+## Since rc.1
+
+`main` removed the debug-only WhatsApp experiment after rc.1 (see the
+[changelog](../../CHANGELOG.md)). On 2026-12-31 its source was checked as follows:
+
+| Check | Result |
+|---|---|
+| Gateway | `go test -race` and `go vet` passed. New tests confirm that WhatsApp tools, frames and searches are refused and that rows written by an experimental build are never listed, granted or dispatched. The runtime image passed the local HTTPS and authenticated API check. |
+| Android: JVM and lint | 156 debug and 156 release tests passed, with 14 lint warnings per variant and no errors. Neither APK contains WhatsApp code, a wake lock, a notification listener or an Accessibility service. |
+| Android 17 emulator (`google_apis_playstore`) | Debug build: 11 of 11 functional checks, including the Nearby devices prompt. |
+| Android 16 emulator (`google_apis`) | Debug build: 11 of 11 functional checks, and the instrumented test passed. |
+
+Both emulator runs used a private CA and a simulated modem. The physical phone
+and signed-APK checks were not repeated. No new signed APK was built from
+`main`; the rc.1 download is unchanged.
+
 ## Gateway TLS under emulation
 
 On this ARM Mac, the emulated linux/amd64 gateway passed its internal health
