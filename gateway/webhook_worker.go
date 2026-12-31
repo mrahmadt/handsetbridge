@@ -167,11 +167,11 @@ func (v *Vault) webhookAllowed(ctx context.Context, job webhookJob) (bool, error
 	var currentSIM string
 	err = v.conn.QueryRowContext(ctx, `SELECT coalesce(m.sim_id,'') FROM vault.webhook_outbox o
 		JOIN vault.webhook_targets t USING(key_id)
-		LEFT JOIN vault.messages m ON o.kind IN ('sms.received','whatsapp.received')
+		LEFT JOIN vault.messages m ON o.kind='sms.received'
 			AND m.user_id=t.user_id AND m.device_id=o.device_id
 			AND m.message_id=json_extract(o.data,'$.message_id')
 		WHERE o.event_id=? AND o.key_id=?
-		AND (o.kind='webhook.test' OR (o.kind IN ('sms.received','whatsapp.received') AND t.incoming AND t.metadata
+		AND (o.kind='webhook.test' OR (o.kind='sms.received' AND t.incoming AND t.metadata
 				AND m.direction='incoming')
 			OR (o.kind='send.status_changed' AND t.statuses AND t.can_send))
 		AND (t.bodies AND t.metadata OR json_type(o.data,'$.body') IS NULL)
@@ -192,7 +192,7 @@ func (v *Vault) webhookAllowed(ctx context.Context, job webhookJob) (bool, error
 		sim = *e.SIMID
 	}
 	scope := accessScope(key.Scope)
-	incoming := e.Type == "sms.received" || e.Type == "whatsapp.received"
+	incoming := e.Type == "sms.received"
 	return scope.allows(e.DeviceID, sim) && (!incoming || scope.allows(e.DeviceID, currentSIM)), nil
 }
 

@@ -102,36 +102,6 @@ app uploads its own outgoing copy after submit, and suppresses the provider's
 duplicate (matched by a short-lived hash of recipient and text, never stored as
 text) so the gateway receives each sent message once.
 
-## WhatsApp
-
-**Experimental, debug builds only.** Use a separate [experimental gateway](../gateway/README.md#experimental-build).
-Leave this feature off when pairing a debug app with the default SMS gateway.
-The release build disables `EXPERIMENTAL_WHATSAPP`, removes the package query,
-`WAKE_LOCK`, notification listener and Accessibility service from the manifest,
-and uses R8 to discard their implementations and unused resources.
-
-On the debug dashboard, under **WhatsApp**:
-
-1. **Sync WhatsApp messages** asks for Notification access. The app reads only
-   WhatsApp's chat notifications and uploads each message once, with the chat ID
-   as the address, the chat or group name as `chat_title` and, in groups, the
-   sender's name. The gateway then shows a WhatsApp line for this phone.
-2. **Allow WhatsApp sending** asks for confirmation and, for chats without a
-   notification, the Accessibility service. **WhatsApp hourly limit** (default
-   20) is counted on this phone.
-
-A send first tries the Reply action of the chat's notification, which works with
-the screen off. Otherwise the Accessibility service wakes the screen, opens the
-chat (or `wa.me/<number>` for a new chat), enters the text, presses Send, waits for
-the bubble and its delivered tick, and returns to the Home screen. It refuses to
-start on a locked screen (`device_locked`) and never retries after Send was
-pressed. Turning off sync makes the line inactive on the gateway; turning off sending
-leaves queued WhatsApp commands queued.
-
-Only apps granted this phone's WhatsApp line in the portal can read or send
-WhatsApp. This uses your personal WhatsApp account, not the WhatsApp Business
-API; automated sending can break WhatsApp's terms and get the account restricted.
-
 ## Pause and unpair
 
 "Pause everything" closes the connection and stops the service and sync; it
@@ -218,39 +188,12 @@ machines are tested without a device:
   for the provider copy of a sent message;
 - one WebSocket round trip against an OkHttp `MockWebServer` over TLS.
 
-Debug tests also exercise experimental capture and dispatch. The release
-suite checks that old settings and a gateway-supplied experimental line
-can't enable that channel, and that SMS still works.
+A command for any channel other than SMS fails before it reaches the radio.
+Debug and release builds run the same suite.
 
 ## Known limitations
 
-The release supports SMS only. It doesn't sync MMS, RCS or contacts.
-
-### Debug-only WhatsApp limitations
-
-- WhatsApp capture sees only messages WhatsApp posts as notifications. It misses
-  muted chats, a chat open on screen, history from before the feature was turned
-  on, and messages you send yourself from WhatsApp on this phone or a linked device
-  (only gateway sends and notification replies are recorded as outgoing).
-- Incoming WhatsApp messages stay unread on the gateway even after you read them.
-- Many WhatsApp chats are identified by a privacy ID (`…@lid`), so the gateway
-  may not learn the contact's phone number.
-- Messages captured before the gateway confirms the WhatsApp line are kept in
-  memory only (at most 200) and are lost if the app restarts first.
-- Only the WhatsApp app (`com.whatsapp`) of the phone's main user is supported:
-  not WhatsApp Business, a cloned or dual app, or a work profile.
-- Sending relies on WhatsApp's screen layout and English status labels, so a
-  WhatsApp update or another language can make sends end `failed` or
-  `outcome-unknown`, or stay at `submitted`. An Accessibility send takes over the
-  screen for a few seconds.
-- With a screen lock, a chat without a notification cannot be sent to while the
-  phone is locked (`device_locked`); replying through a notification on a locked
-  phone has not been tested.
-- On Android 13 and later, a sideloaded app may need **Allow restricted settings**
-  in its app info before notification access or the accessibility service can be
-  turned on.
-
-### SMS limitations
+The app supports SMS only. It doesn't sync MMS, RCS or contacts.
 
 - Message bodies longer than 4096 characters are truncated without a signal.
 - Rows uploaded before the SIM permission or the first `hello_ack` carry an empty

@@ -222,7 +222,7 @@ adb -s DEVICE_SERIAL install -r android-app/app/build/outputs/apk/debug/app-debu
 ```
 
 After `Success`, open HandsetBridge. Use the debug APK only for your own
-trial. Leave the experimental WhatsApp switch off with the default gateway.
+trial.
 See the [Android build instructions](../../android-app/README.md#build-test-install)
 for SDK and release details.
 
@@ -592,9 +592,7 @@ Tools: `handsetbridge_list_devices`, `handsetbridge_list_conversations`,
   Run `setup-admin` to enroll the owner again. See the gateway README.
 - **Upgrades:** take a backup with the old binary, then rebuild and restart
   without running `init` again. Migration to schema v10 is automatic; existing
-  v9 messages become SMS. The channel fields in v10 don't enable the
-  [experimental gateway](../../gateway/README.md#experimental-build). Webhooks
-  are off until you add one to an app. Restart paginated reads without old
+  v9 messages become SMS. Webhooks are off until you add one to an app. Restart paginated reads without old
   cursors. A gateway refuses a database newer than itself.
 - **Logs** carry device and command IDs only, never SMS content, recipients or
   tokens. Keep them anyway under normal access control.

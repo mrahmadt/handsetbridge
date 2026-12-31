@@ -190,15 +190,10 @@ func (a *Admin) saveApp(ctx context.Context, app appPolicy) (string, error) {
 		for _, sim := range d.SIMs {
 			allowed[AccessTarget{DeviceID: d.DeviceID, SIMID: sim.SIMID}] = true
 		}
-		if d.WhatsApp != nil {
-			allowed[AccessTarget{DeviceID: d.DeviceID, SIMID: d.WhatsApp.SIMID}] = true
-		}
 	}
-	// Whole-phone access never includes WhatsApp, so the two can be combined.
 	for i, target := range app.Scope {
 		if !allowed[target] || slices.Contains(app.Scope[:i], target) ||
-			(target.SIMID != "" && !isWhatsAppLine(target.SIMID) &&
-				slices.Contains(app.Scope, AccessTarget{DeviceID: target.DeviceID})) {
+			(target.SIMID != "" && slices.Contains(app.Scope, AccessTarget{DeviceID: target.DeviceID})) {
 			return "", adminProblem("Check the selected phones and SIMs. Do not combine a whole phone with its individual SIMs.")
 		}
 	}

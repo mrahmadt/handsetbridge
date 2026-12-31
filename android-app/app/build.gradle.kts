@@ -58,11 +58,7 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            buildConfigField("boolean", "EXPERIMENTAL_WHATSAPP", "true")
-        }
         getByName("release") {
-            buildConfigField("boolean", "EXPERIMENTAL_WHATSAPP", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "release.pro")
@@ -92,11 +88,6 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
-}
-
-// Capture and line binding only exist in the debug app. Run their suite there.
-tasks.withType<Test>().configureEach {
-    if (name == "testReleaseUnitTest") exclude("**/whatsapp/WhatsAppCaptureTest*")
 }
 
 ksp {

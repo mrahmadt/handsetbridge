@@ -21,25 +21,6 @@ image. There is no OAuth server, multi-user administration,
 or public tunnel integration yet. Tests use synthetic messages and an
 in-process test phone; they never send SMS.
 
-## Experimental build
-
-The installer and release images support SMS only. The default gateway rejects
-WhatsApp phone frames and search filters and doesn't register `send_whatsapp`.
-Schema v10 keeps the channel fields for compatibility.
-
-For development with the [debug Android app](../android-app/README.md#whatsapp),
-build a separate image from the repository root and use a separate test database:
-
-```sh
-docker build --target runtime --build-arg EXPERIMENTAL_WHATSAPP=true \
-  -t handsetbridge-gateway:experimental gateway
-```
-
-This adds the Go build tag `experimental_whatsapp`. Only keys granted that
-exact line can use the [experimental API](../docs/phase-2/api.md#whatsapp).
-`handsetbridge_send_whatsapp` uses the same ledger as SMS and checks
-`hello.whatsapp.sending_enabled` before dispatch.
-
 ## How sending works
 
 `handsetbridge_send_sms` writes a `queued` ledger row, then the live phone hub
@@ -274,7 +255,7 @@ Keep the original database until recovery is verified.
   grant-checked. `handsetbridge_list_devices` returns, per device, `online`
   (a live socket right now), `sending_enabled`, `app_version`, `sync_state`,
   `last_sync_at` and the SIM inventory (`sim_id`, slot, carrier, display name,
-  `epoch`, `active`). The compatibility field `whatsapp` is `null`.
+  `epoch`, `active`).
   Send requests require the send grant and an
   `active` SIM of the named device. `handsetbridge_get_send_status` returns the state
   history, `parts` (per-SMS-part results), `reason` and

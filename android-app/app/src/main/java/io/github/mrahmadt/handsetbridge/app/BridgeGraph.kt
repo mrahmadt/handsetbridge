@@ -32,14 +32,11 @@ import io.github.mrahmadt.handsetbridge.send.AndroidSmsSender
 import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.CommandLedger
 import io.github.mrahmadt.handsetbridge.send.FrameSink
-import io.github.mrahmadt.handsetbridge.send.WhatsAppTransport
 import io.github.mrahmadt.handsetbridge.sync.AndroidSimInventory
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.ProviderSmsSource
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
 import io.github.mrahmadt.handsetbridge.sync.SyncEngine
-import io.github.mrahmadt.handsetbridge.whatsapp.AndroidWhatsAppTransport
-import io.github.mrahmadt.handsetbridge.whatsapp.WhatsAppCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,16 +70,7 @@ class BridgeGraph(private val context: Context) {
     // A fresh process id marks every earlier attempt marker as "from a previous run".
     private val ledger = CommandLedger(outbox, UUID.randomUUID().toString())
     val executor: CommandExecutor by lazy {
-        CommandExecutor(store, ledger, AndroidSmsSender(context), sims, settings, permissions, clock, serverClock, whatsAppTransport)
-    }
-    private val capture = if (BuildConfig.EXPERIMENTAL_WHATSAPP) lazy { WhatsAppCapture(store, outbox) } else null
-    val whatsAppCapture get() = checkNotNull(capture).value
-    private val whatsAppTransport = if (!BuildConfig.EXPERIMENTAL_WHATSAPP) WhatsAppTransport.NONE
-    else AndroidWhatsAppTransport(context) { commandId, outcome ->
-        scope.launch {
-            executor.onWhatsAppOutcome(commandId, outcome)
-            signal(Tick.REPORTS_CHANGED)
-        }
+        CommandExecutor(store, ledger, AndroidSmsSender(context), sims, settings, permissions, clock, serverClock)
     }
 
     private val socketFactory = OkHttpPhoneSocketFactory()
@@ -123,7 +111,7 @@ class BridgeGraph(private val context: Context) {
         this.supervisor = supervisor
         engineJob = scope.launch {
             launch {
-                settings.values.map { Triple(it.allowRemoteSending, it.whatsAppEnabled, it.allowWhatsAppSending) }
+                settings.values.map { it.allowRemoteSending }
                     .distinctUntilChanged().drop(1)
                     .collect { supervisor.post(Tick.SETTINGS_CHANGED) }
             }
@@ -185,7 +173,6 @@ class BridgeGraph(private val context: Context) {
             serverClock = serverClock,
             status = status,
             out = sink,
-            whatsapp = capture?.value,
         )
     }
 

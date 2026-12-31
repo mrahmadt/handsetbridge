@@ -1,6 +1,5 @@
 package io.github.mrahmadt.handsetbridge.send
 
-import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.data.CommandPhase
 import io.github.mrahmadt.handsetbridge.data.CommandRow
@@ -8,10 +7,10 @@ import io.github.mrahmadt.handsetbridge.data.CommandState
 import io.github.mrahmadt.handsetbridge.net.Clock
 import io.github.mrahmadt.handsetbridge.net.ServerClock
 import io.github.mrahmadt.handsetbridge.protocol.AckSim
+import io.github.mrahmadt.handsetbridge.protocol.CHANNEL_SMS
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 import io.github.mrahmadt.handsetbridge.protocol.Inbound
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
-import io.github.mrahmadt.handsetbridge.whatsapp.WhatsApp
 
 interface SmsSender {
     /** Splits [text] into the parts the radio will send. Pure; does not transmit. */
@@ -24,41 +23,6 @@ interface SmsSender {
 interface SendPolicy {
     fun allowRemoteSending(): Boolean
     fun hourlyLimit(): Int
-
-    /** WhatsApp capture and the WhatsApp line in `hello`. */
-    fun whatsAppEnabled(): Boolean = false
-    fun allowWhatsAppSending(): Boolean = false
-    fun whatsAppHourlyLimit(): Int = 0
-}
-
-sealed interface WhatsAppOutcome {
-    /** WhatsApp accepted the message: its bubble appeared, or the notification echoed the reply. */
-    data object Submitted : WhatsAppOutcome
-
-    /** The message's status said Delivered or Read. */
-    data object Delivered : WhatsAppOutcome
-
-    /** Nothing was sent. */
-    data class Failed(val reason: String) : WhatsAppOutcome
-
-    /** Send was pressed but the result could not be confirmed. Never retried. */
-    data class Unknown(val reason: String) : WhatsAppOutcome
-}
-
-interface WhatsAppTransport {
-    /** Null when a send to [recipient] can start now, otherwise why not. Must not touch WhatsApp. */
-    fun readiness(recipient: String): String?
-
-    /** Starts one send in the background; outcomes arrive later through [CommandExecutor.onWhatsAppOutcome]. */
-    fun send(commandId: String, recipient: String, text: String)
-
-    companion object {
-        val NONE = object : WhatsAppTransport {
-            override fun readiness(recipient: String): String = RejectReason.WHATSAPP_UNAVAILABLE
-            override fun send(commandId: String, recipient: String, text: String) =
-                throw IllegalStateException("WhatsApp is not available")
-        }
-    }
 }
 
 interface DevicePermissions {
@@ -81,7 +45,6 @@ object RejectReason {
     const val SIM_EPOCH_MISMATCH = "sim_epoch_mismatch"
     const val PERMISSION_DENIED = "permission_denied"
     const val INVALID_REQUEST = "invalid_request"
-    const val WHATSAPP_UNAVAILABLE = "whatsapp_unavailable"
 }
 
 /**
@@ -98,7 +61,6 @@ class CommandExecutor(
     private val permissions: DevicePermissions,
     private val clock: Clock,
     private val serverClock: ServerClock,
-    private val whatsapp: WhatsAppTransport = WhatsAppTransport.NONE,
 ) {
     private var ackSims: Map<String, AckSim> = emptyMap()
     private val reportSentAt = HashMap<String, Long>()
@@ -122,7 +84,9 @@ class CommandExecutor(
     suspend fun onCommand(command: Inbound.Command, out: FrameSink) {
         val result = store.transaction { ledger.receive(this, command, clock.wallMs()) }
         out.send(FrameCodec.commandReceived(command.commandId))
-        if (result.row.phase == CommandPhase.RECEIVED) evaluate(command.commandId, out)
+        if (result.row.phase == CommandPhase.RECEIVED) {
+            evaluate(command.commandId, out, smsChannel = command.channel == CHANNEL_SMS)
+        }
         flushReports(out, force = false)
     }
 
@@ -145,9 +109,6 @@ class CommandExecutor(
     /** Result callbacks from the radio. Safe to call from any process start. */
     suspend fun onPartEvent(commandId: String, total: Int, event: PartEvent): CommandRow? =
         store.transaction { ledger.applyPartEvent(this, commandId, total, event) }
-
-    suspend fun onWhatsAppOutcome(commandId: String, outcome: WhatsAppOutcome): CommandRow? =
-        store.transaction { ledger.applyWhatsAppOutcome(this, commandId, outcome) }
 
     suspend fun housekeeping(out: FrameSink) {
         val now = clock.wallMs()
@@ -181,27 +142,16 @@ class CommandExecutor(
         }
     }
 
-    private suspend fun evaluate(commandId: String, out: FrameSink) {
+    private suspend fun evaluate(commandId: String, out: FrameSink, smsChannel: Boolean = true) {
         val row = store.transaction { getCommand(commandId) } ?: return
         if (row.phase != CommandPhase.RECEIVED) return
 
         val nowServer = serverClock.serverNowMs() ?: clock.wallMs()
-        val rejection = checkBeforeAttempt(row, nowServer)
+        val rejection = checkBeforeAttempt(row, nowServer, smsChannel)
         if (rejection != null) {
             val state = if (rejection.reason == RejectReason.EXPIRED) CommandState.EXPIRED else CommandState.FAILED
             store.transaction {
                 ledger.rejectBeforeAttempt(this, commandId, state, rejection.reason, notAttempted = state == CommandState.EXPIRED)
-            }
-            return
-        }
-
-        if (BuildConfig.EXPERIMENTAL_WHATSAPP && row.simKey == FrameCodec.WHATSAPP_KEY) {
-            val committed = store.transaction { ledger.commitAttempt(this, commandId, clock.wallMs(), 1) }
-            if (!committed) return
-            try {
-                whatsapp.send(commandId, row.recipient.trim(), row.text)
-            } catch (error: RuntimeException) {
-                store.transaction { ledger.recordSendException(this, commandId, error.javaClass.simpleName) }
             }
             return
         }
@@ -238,15 +188,13 @@ class CommandExecutor(
 
     private data class Rejection(val reason: String)
 
-    private suspend fun checkBeforeAttempt(row: CommandRow, nowServerMs: Long): Rejection? {
+    private suspend fun checkBeforeAttempt(row: CommandRow, nowServerMs: Long, smsChannel: Boolean): Rejection? {
         if (nowServerMs >= row.expiresAtMs) return Rejection(RejectReason.EXPIRED)
         if (row.recipient.isBlank() || row.text.isEmpty()) return Rejection(RejectReason.INVALID_REQUEST)
-        if (row.simKey == FrameCodec.WHATSAPP_KEY) {
-            return if (BuildConfig.EXPERIMENTAL_WHATSAPP) checkWhatsApp(row) else Rejection(RejectReason.SIM_UNAVAILABLE)
-        }
+        // SMS is the only line this phone offers.
+        if (!smsChannel) return Rejection(RejectReason.SIM_UNAVAILABLE)
         if (!policy.allowRemoteSending()) return Rejection(RejectReason.SENDING_DISABLED)
-        val since = clock.wallMs() - HOUR_MS
-        val sentLastHour = store.transaction { countSendLogSince(since) - countWhatsAppSendsSince(since) }
+        val sentLastHour = store.transaction { countSendLogSince(clock.wallMs() - HOUR_MS) }
         if (sentLastHour >= policy.hourlyLimit()) return Rejection(RejectReason.RATE_LIMITED)
         val skew = serverClock.skewMs()
         if (skew == null || skew > ServerClock.MAX_SKEW_MS) return Rejection(RejectReason.CLOCK_SKEW)
@@ -255,19 +203,6 @@ class CommandExecutor(
         if (sims.current().none { it.key == row.simKey }) return Rejection(RejectReason.SIM_UNAVAILABLE)
         if (!permissions.canSendSms()) return Rejection(RejectReason.PERMISSION_DENIED)
         return null
-    }
-
-    private suspend fun checkWhatsApp(row: CommandRow): Rejection? {
-        val recipient = row.recipient.trim()
-        if (!WhatsApp.isValidRecipient(recipient)) return Rejection(RejectReason.INVALID_REQUEST)
-        if (!policy.whatsAppEnabled() || !policy.allowWhatsAppSending()) return Rejection(RejectReason.SENDING_DISABLED)
-        val sentLastHour = store.transaction { countWhatsAppSendsSince(clock.wallMs() - HOUR_MS) }
-        if (sentLastHour >= policy.whatsAppHourlyLimit()) return Rejection(RejectReason.RATE_LIMITED)
-        val skew = serverClock.skewMs()
-        if (skew == null || skew > ServerClock.MAX_SKEW_MS) return Rejection(RejectReason.CLOCK_SKEW)
-        val acked = ackSims[FrameCodec.WHATSAPP_KEY] ?: return Rejection(RejectReason.SIM_UNAVAILABLE)
-        if (acked.epoch != row.simEpoch) return Rejection(RejectReason.SIM_EPOCH_MISMATCH)
-        return whatsapp.readiness(recipient)?.let(::Rejection)
     }
 
     companion object {

@@ -42,9 +42,8 @@ message browsing, recipients or sending.
 - Pairing selects a message history window, defaulting to 90 days.
 - The app never becomes the default SMS app and must not request that role.
 - MMS, RCS, contact names, phone-hosted MCP and FCM are outside v1. Screen
-  recording is prohibited. The SMS release has no notification listener or
-  Accessibility service. The [WhatsApp experiment](android-app/README.md#whatsapp)
-  requires the debug app and a separate experimental gateway.
+  recording is prohibited. The app has no notification listener or
+  Accessibility service.
 - SMS send and unattended dispatch require explicit authorization and safeguards.
 - Current Android app (1.0.0-rc.1): pairs, syncs history and live messages,
   reports SIMs, and executes remote sends only after the owner turns on "Allow

@@ -86,12 +86,6 @@ interface BridgeDao : StoreTx {
     @Query("SELECT COUNT(*) FROM send_log WHERE at_ms > :sinceMs")
     override suspend fun countSendLogSince(sinceMs: Long): Int
 
-    @Query(
-        "SELECT COUNT(*) FROM send_log s JOIN commands c ON c.command_id = s.command_id " +
-            "WHERE s.at_ms > :sinceMs AND c.sim_key = 'whatsapp'",
-    )
-    override suspend fun countWhatsAppSendsSince(sinceMs: Long): Int
-
     @Query("DELETE FROM send_log WHERE at_ms < :beforeMs")
     override suspend fun deleteSendLogBefore(beforeMs: Long)
 

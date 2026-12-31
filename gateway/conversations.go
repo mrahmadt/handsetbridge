@@ -125,7 +125,7 @@ func queryConversations(
 	}
 	query := `WITH ranked AS (
 		SELECT message_id, device_id, sim_id, conversation_id, address_original,
-			direction, occurred_at, read, source, channel, chat_title, sender_name, ` + bodyColumn + ` AS body,
+			direction, occurred_at, read, source, channel, ` + bodyColumn + ` AS body,
 			count(*) OVER (PARTITION BY conversation_id) AS message_count,
 			sum(CASE WHEN direction='incoming' AND read=0 THEN 1 ELSE 0 END)
 				OVER (PARTITION BY conversation_id) AS unread_count,
@@ -134,7 +134,7 @@ func queryConversations(
 		FROM vault.messages WHERE user_id=? AND device_id=? AND sim_id IS ?
 	)
 	SELECT message_id, device_id, sim_id, conversation_id, address_original,
-		direction, occurred_at, read, source, channel, chat_title, sender_name, body, message_count, unread_count
+		direction, occurred_at, read, source, channel, body, message_count, unread_count
 	FROM ranked WHERE position=1`
 	var simID any
 	if filter.SIMID != nil {
@@ -156,14 +156,13 @@ func queryConversations(
 	for rows.Next() {
 		var item ConversationView
 		latest := &item.LatestMessage
-		var sim, chatTitle, senderName, body sql.NullString
+		var sim, body sql.NullString
 		var at string
 		if err := rows.Scan(&latest.MessageID, &latest.DeviceID, &sim, &item.ConversationID,
 			&latest.AddressOriginal, &latest.Direction, &at, &latest.Read, &latest.Source,
-			&latest.Channel, &chatTitle, &senderName, &body, &item.MessageCount, &item.UnreadCount); err != nil {
+			&latest.Channel, &body, &item.MessageCount, &item.UnreadCount); err != nil {
 			return nil, err
 		}
-		latest.ChatTitle, latest.SenderName = optionalText(chatTitle), optionalText(senderName)
 		latest.ConversationID = item.ConversationID
 		latest.OccurredAt, err = time.Parse(time.RFC3339Nano, at)
 		if err != nil {

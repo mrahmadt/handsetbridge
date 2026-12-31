@@ -246,7 +246,6 @@ function scopeText(app, phone) {
   if (app.all_phones) return "All SIMs";
   return app.scope.filter(t => t.device_id === phone.device_id).map(t => {
     if (!t.sim_id) return "All SIMs";
-    if (t.sim_id === phone.whatsapp?.sim_id) return "WhatsApp";
     const sim = phone.sims?.find(s => s.sim_id === t.sim_id);
     return sim ? simName(sim) : `Unavailable SIM ${t.sim_id}`;
   }).join(", ");
@@ -262,11 +261,6 @@ function phoneRecord(phone) {
   if (!sims.length) detail.append(el("p", "No SIM reported. Check the SIM permission on the phone."));
   for (const sim of sims) {
     detail.append(group("route", el("strong", simName(sim)), el("code", sim.sim_id), el("span", sim.carrier)));
-  }
-  const wa = phone.whatsapp;
-  if (wa) {
-    detail.append(el("h3", "WhatsApp"), group("route", el("strong", wa.active ? "WhatsApp" : "WhatsApp · inactive"),
-      el("code", wa.sim_id), el("span", wa.sending_enabled ? "Sending on" : "Sending off")));
   }
   detail.append(el("h3", "App permissions"));
   if (!apps.length) detail.append(el("p", "No active app has access to this phone."));
@@ -345,20 +339,12 @@ function editApp(app, selected) {
       options.push([input, {device_id: phone.device_id, sim_id: sim.sim_id}]);
       return input;
     });
-    if (phone.whatsapp) {
-      const wa = checkbox(block, `WhatsApp${phone.whatsapp.active ? "" : " · inactive"} · ${phone.whatsapp.sim_id.slice(-6)}`,
-        includes(phone.whatsapp.sim_id));
-      options.push([wa, {device_id: phone.device_id, sim_id: phone.whatsapp.sim_id}]);
-    }
     device.onchange = () => sims.forEach(input => input.disabled = device.checked);
     device.onchange();
     choices.append(block);
   }
   if (!options.length) choices.append(el("p", "Pair a phone first to restrict access to individual phones or SIMs."));
   targets.append(choices, el("small", "Whole-phone access includes future SIMs and history with no known SIM. Individual SIM access excludes both."));
-  if (state.phones.some(phone => phone.whatsapp)) {
-    targets.append(el("small", "WhatsApp is never included in all-phones or whole-phone access: select it for each phone."));
-  }
   form.append(actions, targets);
   all.onchange = () => choices.hidden = all.checked;
   all.onchange();

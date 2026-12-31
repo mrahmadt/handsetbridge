@@ -4,13 +4,15 @@
 and matching gateway image were built from `8f4215a`. The Android app code
 is unchanged from `702eb39`.
 The owner-signed download still needs a successful pairing and send over
-publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this release.
+publicly trusted HTTPS. The rc.1 source also holds a debug-only WhatsApp
+experiment that its release builds exclude; `main` removed it after rc.1
+(see [Since rc.1](#since-rc1)).
 
 ## Verified automatically
 
 | Check | Result |
 |---|---|
-| Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registers seven MCP tools, returns 404 for `send_whatsapp` and rejects experimental frames and searches. The separate `experimental_whatsapp` race suite also passed. |
+| Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registers seven MCP tools and rejects non-SMS frames and searches. |
 | Gateway: linux/amd64 under emulation on Apple silicon | The race-tested runtime built and reported `1.0.0-rc.1`. An OpenSSL 3.6.3 client verified HTTPS and the authenticated API before and after restart. LibreSSL clients failed the TLS handshake under emulation (see below). |
 | Gateway: earlier `govulncheck` v1.11.0 | No findings in that run. Review dependencies locally before release. |
 | Gateway image: earlier Trivy 0.58.1 scan | Go binary: 0 findings. Debian bookworm base: 229 OS findings, none with a fix available at scan time (11 HIGH; 1 CRITICAL, zlib CVE-2023-45853 in minizip). Review the actual tagged image before deployment. |
@@ -18,7 +20,7 @@ publicly trusted HTTPS. The separate WhatsApp experiment isn't part of this rele
 | `./setup.sh` | Docker Desktop on macOS: new encrypted store, local TLS, MFA enrollment, repeat setup without changing keys or enrolled owner. Domain mode exercised on loopback with Caddy's local CA, not public certificate issuance. Rerun on 2026-12-24 from a clean copy with the curl-free rc.1 image: the container became healthy through its built-in `healthcheck` and the owner setup token printed. |
 | Owner portal and JSON API | Local HTTPS Compose deployment, headless Chrome at desktop and mobile widths, simulated dual-SIM WebSocket phone. Checked MFA enrollment and sign-in, pairing, single-SIM API results, permission changes, rotation, revocation, offline status and sign-out. No carrier traffic. |
 | Clean gateway image | `handsetbridge-gateway 1.0.0-rc.1`. Isolated Compose run with a separate image name and loopback ports: encrypted initialization, native health checks, private portal, owner setup token, public root 404 and unchanged key on rerun. |
-| Android: JVM and lint | `702eb39`: 168 debug and 156 release tests passed, with 15 lint warnings per variant. The separate working tree including experimental edits passed 171 debug and 156 release tests, with 18 lint warnings per variant offline. Neither build had lint errors. |
+| Android: JVM and lint | `702eb39`: 168 debug and 156 release tests passed, with 15 lint warnings per variant and no lint errors. |
 | Typed pairing link | Android 17 debug emulator: entering a gateway link in stages kept the input intact until the last code character. The app filled in the URL and all 65 code characters. No registration before **Pair phone**; one online device after confirmation and Nearby devices permission. |
 | In-app QR pairing | Android 16 emulator with a virtual camera and isolated gateway: camera denial and manual fallback, Back, rejection of an authenticator QR, portal QR autofill, no registration until confirmation, then online. No SMS permissions granted. Physical camera scanning remains unverified. |
 | Android: instrumented test (`androidTest`, 1 test: Keystore-encrypted credential round trip) | Passes on the Surface Duo (run with `am instrument`) and, through `connectedDebugAndroidTest`, on all six emulators below. |
@@ -63,9 +65,9 @@ Android 12, 14 and 15 ran before the Android 17 permission changes.
 
 After separating the release builds, Android 16 and 17 each passed all 11
 debug checks without instrumentation against the SMS-only gateway. Android
-16 used `32e5965`. Android 17 used the working tree with the experiment
-switched off and passed all 11 again after the typed-link fix with the
-latest experimental edits present. Both used a private CA and simulated modems.
+16 used `32e5965`. Android 17 used a working tree with the experiment
+switched off and passed all 11 again after the typed-link fix. Both used a
+private CA and simulated modems.
 
 The earlier Android 17 run also enrolled an owner with MFA and configured an isolated
 HTTPS webhook receiver through the private portal API. The receiver verified
@@ -117,28 +119,6 @@ SMS to the owner's own number, driven through real MCP calls and the real UI.
 | Reverse proxy (Caddy 2) | Pairing, WebSocket, a delivered send, and automatic reconnect within about 5 s after the proxy was stopped and started. Non-allowlisted paths returned 404. |
 | Revoke device | The device disappears from MCP lists and cannot be sent to; history stays readable and is marked `revoked`. |
 
-### WhatsApp (separate development experiment)
-
-Same Surface Duo, WhatsApp 2.26.49.97 (personal app, English), an isolated test
-gateway, real messages exchanged with the owner's second phone and a group. The
-owner confirmed on the receiving phones which messages arrived.
-
-| Behavior | Evidence |
-|---|---|
-| Capture | Incoming person and group messages were stored once, with the chat ID, the contact or group name (WhatsApp's "(3 messages)" counter removed) and, in groups, the sender. Re-posted notifications created no duplicates. |
-| Access | Only keys granted the WhatsApp line saw the line, its conversations, messages and search results. An all-phones key saw none, through both the JSON API and MCP, and got `NOT_FOUND` when sending. |
-| Reply through the notification | `submitted` in about 3 s; the reply was stored once as an outgoing WhatsApp message. |
-| Send through Accessibility | With the screen off and with HandsetBridge on screen: the screen woke, the message was sent and reached `delivered`, and the phone returned to Home. |
-| Send to a new number (`wa.me`) | `submitted`; received on the other phone. |
-| Interrupted send | Pressing Home during the send gave `failed` (`composer_unavailable`): nothing sent and no draft left. |
-| Sending switch | Off: `SENDING_PAUSED`, and queued commands waited; cancel worked; turning it on (after confirmation) dispatched the queued command. |
-| Errors | `send_sms` on the WhatsApp line, invalid recipients and a key without `send` were refused. |
-| Webhooks | Signed `whatsapp.received` events reached only the keys granted the line; status events reached only the sending key. |
-
-One of eight uninterrupted Accessibility sends ended `outcome-unknown` (`bubble_not_seen`)
-although the message was sent. It was not reproduced afterwards; the service now
-searches every WhatsApp window.
-
 ## Gateway TLS under emulation
 
 On this ARM Mac, the emulated linux/amd64 gateway passed its internal health
@@ -160,7 +140,6 @@ hardware before claiming support for an architecture.
 - **Instrumented coverage.** Only one instrumented test exists; the sync engine, service and UI have JVM tests, the emulator harness and manual device runs.
 - **Native linux/amd64.** External HTTPS and authenticated API access still need confirmation on an amd64 host.
 - **Penetration test.** Only the agent review above.
-- **Development experiment only.** WhatsApp on locked phones, non-English installations, other versions, long messages, sustained volume and sideloaded notification or Accessibility permissions remain unverified. See [debug-only limitations](../../android-app/README.md#debug-only-whatsapp-limitations).
 
 ## Known limitations
 

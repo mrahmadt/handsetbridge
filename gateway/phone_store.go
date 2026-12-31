@@ -23,8 +23,6 @@ type deviceBacklog struct {
 	Unconfirmed []string
 	// CancelPending commands are held by the phone and have a recorded cancel request.
 	CancelPending []string
-	// WhatsApp marks the queued and unconfirmed commands that use the WhatsApp line.
-	WhatsApp map[string]bool
 }
 
 // messageKeyPattern is the phone's stable per-message identity from protocol.md.
@@ -46,7 +44,8 @@ func validatePhoneFrame(frame PhoneFrame) error {
 		frame.Message.Direction != "incoming" && frame.Message.Direction != "outgoing" ||
 		frame.Message.OccurredAt.IsZero() || strings.TrimSpace(frame.Message.AddressOriginal) == "" ||
 		len(frame.Message.AddressOriginal) > 256 || !utf8.ValidString(frame.Message.AddressOriginal) ||
-		len(frame.Message.SIMID) > 128 ||
+		len(frame.Message.SIMID) > 128 || isReservedLine(frame.Message.SIMID) ||
+		frame.Message.Channel != "" && frame.Message.Channel != channelSMS ||
 		!utf8.ValidString(frame.Message.Body) || utf8.RuneCountInString(frame.Message.Body) > 4096 {
 		return errInvalidFrame
 	}
@@ -91,9 +90,6 @@ func (v *Vault) ingestFrames(ctx context.Context, principal DevicePrincipal, fra
 		if stop = validatePhoneFrame(frame); stop != nil {
 			break
 		}
-		if stop = validateMessageChannel(principal, frame.Message); stop != nil {
-			break
-		}
 		if frame.StreamID != streamID {
 			stop = errStreamMismatch
 			break
@@ -130,8 +126,7 @@ func (v *Vault) ingestFrames(ctx context.Context, principal DevicePrincipal, fra
 			ConversationID:  "conv_" + hex.EncodeToString(conversationDigest[:]),
 			AddressOriginal: frame.Message.AddressOriginal, Direction: frame.Message.Direction,
 			OccurredAt: frame.Message.OccurredAt, Read: frame.Message.Read,
-			Body: frame.Message.Body, Source: "provider", Channel: frame.Message.Channel,
-			ChatTitle: frame.Message.ChatTitle, SenderName: frame.Message.SenderName,
+			Body: frame.Message.Body, Source: "provider",
 		}
 		if err := upsertMessageTx(ctx, tx, principal.UserID, principal.DeviceID, message); err != nil {
 			return 0, err
@@ -206,22 +201,19 @@ func (v *Vault) backlog(ctx context.Context, phone DevicePrincipal) (deviceBackl
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	rows, err := v.conn.QueryContext(ctx, `SELECT command_id, state, cancellation_requested,
-		received_at IS NOT NULL, channel FROM vault.send_commands
-		WHERE user_id=? AND device_id=? AND state IN ('queued', 'dispatched')
+		received_at IS NOT NULL FROM vault.send_commands
+		WHERE user_id=? AND device_id=? AND channel='sms' AND state IN ('queued', 'dispatched')
 		ORDER BY rowid`, phone.UserID, phone.DeviceID)
 	if err != nil {
 		return deviceBacklog{}, err
 	}
 	defer rows.Close()
-	backlog := deviceBacklog{WhatsApp: make(map[string]bool)}
+	var backlog deviceBacklog
 	for rows.Next() {
-		var id, state, channel string
+		var id, state string
 		var cancelRequested, received bool
-		if err := rows.Scan(&id, &state, &cancelRequested, &received, &channel); err != nil {
+		if err := rows.Scan(&id, &state, &cancelRequested, &received); err != nil {
 			return deviceBacklog{}, err
-		}
-		if channel == channelWhatsApp {
-			backlog.WhatsApp[id] = true
 		}
 		switch {
 		case state == "queued":

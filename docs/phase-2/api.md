@@ -87,7 +87,6 @@ POST /api/v1/search_messages
 * Device records include `device_id`, `name`, `online`, `sending_enabled`,
   `app_version`, `sync_state`, `last_sync_at`, `window_start` and `sims`.
   Each SIM has `sim_id`, `slot`, `carrier`, `display_name`, `epoch` and `active`.
-  The compatibility field `whatsapp` is `null` in the SMS release.
   A phone can be offline while the gateway still has synchronized messages.
 * Conversation records contain `conversation_id`, `message_count`,
   `unread_count` and `latest_message`. A message includes `message_id`,
@@ -160,48 +159,6 @@ command even across API and MCP; changing the intent conflicts. `wait_ms`
 does not change intent. Do not switch keys or generate a new ID after a
 timeout. Never automatically resend a `failed` or `outcome-unknown` command:
 some or all parts may have been sent. Later reports can refine the outcome.
-
-### WhatsApp
-
-**Experimental only.** This extension requires the [experimental gateway](../../gateway/README.md#experimental-build)
-and [debug app](../../android-app/README.md#whatsapp). The default gateway returns
-`404 NOT_FOUND` for `send_whatsapp` and `400 INVALID_ARGUMENT` for a
-`channel: "whatsapp"` search.
-
-When the phone's owner turns on WhatsApp in the Android app, the phone gets a
-WhatsApp line next to its SIMs. A key sees or uses it **only** when the owner
-granted that exact line in the portal. Keys for all phones or a whole phone do
-not include WhatsApp, and a line grant does not include the phone's SMS.
-
-* `list_devices` shows `"whatsapp":{"sim_id":"wa_…","epoch":1,"active":true,"sending_enabled":true}`
-  for a granted line. Pass its `sim_id` to `list_conversations`, or use
-  `"channel":"whatsapp"` in `search_messages`.
-* `address_original` is WhatsApp's chat ID, for example `…@lid` for a person or
-  `…-…@g.us` for a group. A `@lid` ID does not reveal the phone number.
-  `chat_title` is the contact or group name the phone showed. `sender_name`
-  can identify the sender in a group.
-* Messages are captured from WhatsApp notifications only, starting when the
-  owner turns the feature on; there is no history import. Muted chats, a chat
-  open on the phone's screen, media files and messages the owner sends from
-  WhatsApp itself are not captured. Incoming WhatsApp messages stay `read:false`
-  and count as unread.
-* `send_whatsapp` sends from that line. `recipient` is a chat ID copied from
-  `address_original`, or a number such as `+15551234567` to start a chat.
-  Sending by number creates a separate conversation from the chat ID that
-  WhatsApp uses for the same person.
-
-```text
-POST /api/v1/send_whatsapp
-{"device_id":"example-device","recipient":"<chat id>","text":"Synthetic example","allow_queue":false,"idempotency_key":"example-request-002","wait_ms":10000}
-```
-
-The fields, deadlines, idempotency and tracking are the same as `send_sms`.
-The command has `"channel":"whatsapp"` and the line's `sim_id`. `submitted` means
-WhatsApp accepted the message; `delivered` means WhatsApp showed it as delivered
-or read. `allow_queue:false` also requires "Allow WhatsApp sending" on the phone.
-The phone limits WhatsApp sends per hour (default 20), and they count toward the
-app and user send budgets. Sending through an unofficial client can get a
-WhatsApp account restricted; keep volumes low.
 
 ## Errors
 

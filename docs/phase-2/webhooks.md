@@ -97,15 +97,6 @@ arrive. A later report can clarify an unknown outcome. Never resend an SMS
 in response to a webhook retry. To reconcile a gap, use
 [`get_send_status`](api.md#sending-and-tracking) with the originating key.
 
-### Experimental events
-
-Only the [experimental build](../../gateway/README.md#experimental-build)
-supports `whatsapp.received` and send statuses with `channel: "whatsapp"`.
-The key needs an exact line grant, even if it covers every phone. Incoming
-events require `metadata` and include the line's `sim_id`, `message_id`,
-`sender` (chat ID), optional `chat_title` and `sender_name`, and `body` with
-the `bodies` grant.
-
 ## Verify requests
 
 The gateway signs the exact UTF-8 JSON bytes with HMAC-SHA256. It sends

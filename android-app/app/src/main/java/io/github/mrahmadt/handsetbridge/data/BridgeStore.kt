@@ -47,9 +47,6 @@ interface StoreTx {
 
     suspend fun insertSendLog(row: SendLogRow)
     suspend fun countSendLogSince(sinceMs: Long): Int
-
-    /** Attempts on the WhatsApp line since [sinceMs]; [countSendLogSince] includes them. */
-    suspend fun countWhatsAppSendsSince(sinceMs: Long): Int
     suspend fun deleteSendLogBefore(beforeMs: Long)
 }
 

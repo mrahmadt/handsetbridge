@@ -379,7 +379,6 @@ type helloOptions struct {
 	SIMs            []helloSIM
 	Known           []string
 	StreamID        string
-	WhatsApp        *helloWhatsApp
 }
 
 func simKey(slot int) helloSIM {
@@ -406,7 +405,7 @@ func (p *testPhone) sendHello(options helloOptions) {
 	p.write(helloFrame{
 		Version: 1, Type: "hello", StreamID: streamID, AppVersion: "0.2.0-test", AndroidSDK: 34,
 		Clock: time.Now().UTC(), SendingEnabled: options.SendingEnabled,
-		BackfillPending: options.BackfillPending, SIMs: sims, KnownCommands: known, WhatsApp: options.WhatsApp,
+		BackfillPending: options.BackfillPending, SIMs: sims, KnownCommands: known,
 	})
 }
 

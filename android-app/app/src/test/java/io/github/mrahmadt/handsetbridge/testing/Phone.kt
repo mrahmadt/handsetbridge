@@ -11,7 +11,6 @@ import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.CommandLedger
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.SyncEngine
-import io.github.mrahmadt.handsetbridge.whatsapp.WhatsAppCapture
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,7 +20,6 @@ const val DAY_MS = 24L * 60 * 60 * 1000
 /** Frames the gateway would send, built the way `docs/phase-2/protocol.md` specifies them. */
 object Wire {
     val SIM_A_BINDING = AckSim(key = "key-a", simId = "sim_a", epoch = 1, slot = 0)
-    val WHATSAPP_BINDING = AckSim(key = "whatsapp", simId = "wa_1", epoch = 1, slot = -1)
 
     fun helloAck(
         ack: Long = 0,
@@ -29,7 +27,6 @@ object Wire {
         windowStartMs: Long? = null,
         sims: List<AckSim> = listOf(SIM_A_BINDING),
         streamId: String = STREAM_ID,
-        whatsapp: AckSim? = null,
     ): String {
         val json = JSONObject()
             .put("v", 1).put("type", "hello_ack").put("stream_id", streamId).put("ack", ack)
@@ -39,9 +36,6 @@ object Wire {
         val array = JSONArray()
         sims.forEach {
             array.put(JSONObject().put("key", it.key).put("sim_id", it.simId).put("epoch", it.epoch).put("slot", it.slot))
-        }
-        if (whatsapp != null) {
-            json.put("whatsapp", JSONObject().put("key", whatsapp.key).put("sim_id", whatsapp.simId).put("epoch", whatsapp.epoch))
         }
         return json.put("sims", array).toString()
     }
@@ -58,23 +52,14 @@ object Wire {
         text: String = "synthetic text",
         token: String = "t".repeat(64),
         channel: String? = null,
-        simId: String = "sim_a",
     ): String {
         val json = JSONObject()
             .put("v", 1).put("type", "command").put("command_id", id).put("delivery_token", token)
-            .put("sim_id", simId).put("sim_key", simKey).put("sim_epoch", simEpoch)
+            .put("sim_id", "sim_a").put("sim_key", simKey).put("sim_epoch", simEpoch)
             .put("recipient", recipient).put("text", text).put("expires_at", FrameCodec.iso(expiresAtMs))
         if (channel != null) json.put("channel", channel)
         return json.toString()
     }
-
-    fun whatsAppCommand(
-        id: String,
-        expiresAtMs: Long,
-        recipient: String = "191688800000001@lid",
-        text: String = "synthetic whatsapp text",
-        epoch: Long = 1,
-    ): String = command(id, expiresAtMs, "whatsapp", epoch, recipient, text, channel = "whatsapp", simId = "wa_1")
 
     fun cancel(id: String): String =
         JSONObject().put("v", 1).put("type", "command.cancel").put("command_id", id).toString()
@@ -103,7 +88,6 @@ class Phone(
     val policy: FakePolicy = FakePolicy(),
     val permissions: FakePermissions = FakePermissions(),
     val sender: FakeSmsSender = FakeSmsSender(),
-    val whatsApp: FakeWhatsAppTransport = FakeWhatsAppTransport(),
     val ids: SequentialIds = SequentialIds(),
     val processId: String = "process-1",
     private val pageSize: Int = 200,
@@ -115,16 +99,15 @@ class Phone(
     val outbox = MessageOutbox(ids::next)
     val sync = SyncEngine(store, outbox, source, clock, pageSize, maxPendingRows)
     val ledger = CommandLedger(outbox, processId, ids::next)
-    val executor = CommandExecutor(store, ledger, sender, sims, policy, permissions, clock, serverClock, whatsApp)
-    val capture = WhatsAppCapture(store, outbox)
+    val executor = CommandExecutor(store, ledger, sender, sims, policy, permissions, clock, serverClock)
     val sink = RecordingSink()
     val session = PhoneSession(
         SessionConfig(STREAM_ID, "0.2.0-test", 37),
-        store, outbox, sync, executor, sims, policy, clock, serverClock, status, sink, pipelineLimit, capture,
+        store, outbox, sync, executor, sims, policy, clock, serverClock, status, sink, pipelineLimit,
     )
 
     fun restart(processId: String): Phone = Phone(
-        store, clock, source, sims, policy, permissions, sender, whatsApp, ids, processId, pageSize, maxPendingRows, pipelineLimit,
+        store, clock, source, sims, policy, permissions, sender, ids, processId, pageSize, maxPendingRows, pipelineLimit,
     )
 
     /** Sends `hello` and feeds the matching `hello_ack`; returns the directive for the ack. */
@@ -133,10 +116,9 @@ class Phone(
         windowStartMs: Long? = clock.wall - 90 * DAY_MS,
         serverTimeMs: Long = clock.wall,
         bindings: List<AckSim> = listOf(Wire.SIM_A_BINDING),
-        whatsapp: AckSim? = null,
     ): Directive {
         session.start()
-        return session.onFrame(Wire.helloAck(ack, serverTimeMs, windowStartMs, bindings, whatsapp = whatsapp))
+        return session.onFrame(Wire.helloAck(ack, serverTimeMs, windowStartMs, bindings))
     }
 
     suspend fun receive(frame: String): Directive = session.onFrame(frame)

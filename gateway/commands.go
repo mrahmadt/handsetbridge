@@ -61,14 +61,11 @@ type SendCommand struct {
 // DeviceOnline is supplied by the live hub; the ledger cannot know it.
 type SendRequest struct {
 	UserID, ClientID, DeviceID, SIMID string
-	// Channel is "sms" (the default when empty) or "whatsapp", whose SIMID is
-	// the device's WhatsApp line.
-	Channel                         string
-	Recipient, Text, IdempotencyKey string
-	AllowQueue                      bool
-	ExpiresAt                       *time.Time
-	DeviceOnline                    bool
-	MaxPerHour                      int
+	Recipient, Text, IdempotencyKey   string
+	AllowQueue                        bool
+	ExpiresAt                         *time.Time
+	DeviceOnline                      bool
+	MaxPerHour                        int
 }
 
 type SendCommandRepository interface {
@@ -84,7 +81,6 @@ type commandIntent struct {
 	Text       string `json:"text"`
 	AllowQueue bool   `json:"allow_queue"`
 	ExpiresAt  string `json:"expires_at"`
-	Channel    string `json:"channel,omitempty"`
 }
 
 // CreateSendCommand creates a command for a device the caller treats as
@@ -102,18 +98,8 @@ func (v *Vault) CreateSendCommand(
 	})
 }
 
-func (req SendRequest) channel() string {
-	if req.Channel == "" {
-		return channelSMS
-	}
-	return req.Channel
-}
-
 func (req SendRequest) validate() error {
-	whatsApp := req.channel() == channelWhatsApp
 	switch {
-	case req.channel() != channelSMS && !(experimentalWhatsApp && whatsApp):
-		return codedError(errInvalidArgument, "channel is invalid")
 	case req.UserID == "" || req.ClientID == "":
 		return codedError(errInvalidArgument, "missing principal")
 	case req.DeviceID == "" || len(req.DeviceID) > 128:
@@ -122,9 +108,6 @@ func (req SendRequest) validate() error {
 		return codedError(errInvalidArgument, "sim_id is required")
 	case strings.TrimSpace(req.Recipient) == "" || len(req.Recipient) > 256 || !utf8.ValidString(req.Recipient):
 		return codedError(errInvalidArgument, "recipient is invalid")
-	case whatsApp && (!isWhatsAppLine(req.SIMID) || !validWhatsAppRecipient(req.Recipient)):
-		return codedError(errInvalidArgument,
-			"recipient must be a WhatsApp chat ID from a message's address_original or an international number such as +15551234567")
 	case strings.TrimSpace(req.Text) == "" || !utf8.ValidString(req.Text) ||
 		utf8.RuneCountInString(req.Text) > 4096 || len(req.Text) > 16<<10:
 		return codedError(errInvalidArgument, "text must be 1 to 4096 characters")
@@ -151,9 +134,6 @@ func (v *Vault) CreateSend(ctx context.Context, req SendRequest) (SendCommand, e
 		DeviceID: req.DeviceID, SIMID: req.SIMID, Recipient: req.Recipient, Text: req.Text,
 		AllowQueue: req.AllowQueue, ExpiresAt: expiryText,
 	}
-	if req.channel() == channelWhatsApp {
-		intent.Channel = channelWhatsApp
-	}
 	intentJSON, err := json.Marshal(intent)
 	if err != nil {
 		return SendCommand{}, err
@@ -176,9 +156,6 @@ func (v *Vault) CreateSend(ctx context.Context, req SendRequest) (SendCommand, e
 	}
 	if !accessScope(key.Scope).allows(req.DeviceID, req.SIMID) {
 		return SendCommand{}, errCommandNotFound
-	}
-	if req.channel() == channelSMS && isWhatsAppLine(req.SIMID) {
-		return SendCommand{}, codedError(errInvalidArgument, "sim_id is a WhatsApp line; use handsetbridge_send_whatsapp")
 	}
 	now := time.Now().UTC()
 	if req.IdempotencyKey != "" {
@@ -214,42 +191,32 @@ func (v *Vault) CreateSend(ctx context.Context, req SendRequest) (SendCommand, e
 	if !expiry.After(now) || expiry.After(now.Add(maxQueuedSendLifetime)) {
 		return SendCommand{}, codedError(errInvalidArgument, "expires_at must be in the future and within seven days")
 	}
-	var sendingEnabled, whatsAppSendingEnabled bool
-	err = tx.QueryRowContext(ctx, `SELECT d.sending_enabled, d.whatsapp_sending_enabled FROM vault.devices d
+	var sendingEnabled bool
+	err = tx.QueryRowContext(ctx, `SELECT d.sending_enabled FROM vault.devices d
 		WHERE d.user_id=? AND d.device_id=? AND `+deviceNotRevoked, req.UserID, req.DeviceID).
-		Scan(&sendingEnabled, &whatsAppSendingEnabled)
+		Scan(&sendingEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SendCommand{}, codedError(errCommandNotFound, "device not found")
 	}
 	if err != nil {
 		return SendCommand{}, err
 	}
-	whatsApp := req.channel() == channelWhatsApp
 	if !req.AllowQueue {
 		if !req.DeviceOnline {
 			return SendCommand{}, codedError(errDeviceOffline, "the phone is not connected and allow_queue is false")
 		}
-		if whatsApp && !whatsAppSendingEnabled {
-			return SendCommand{}, codedError(errSendingPaused, "WhatsApp sending is switched off on the phone")
-		}
-		if !whatsApp && !sendingEnabled {
+		if !sendingEnabled {
 			return SendCommand{}, codedError(errSendingPaused, "remote sending is switched off on the phone")
 		}
 	}
 	var simActive bool
 	err = tx.QueryRowContext(ctx, `SELECT active FROM vault.device_sims
 		WHERE user_id=? AND device_id=? AND sim_id=?`, req.UserID, req.DeviceID, req.SIMID).Scan(&simActive)
-	if errors.Is(err, sql.ErrNoRows) && whatsApp {
-		return SendCommand{}, codedError(errSIMUnavailable, "WhatsApp is not enabled in the phone app")
-	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return SendCommand{}, codedError(errCommandNotFound, "sim_id is not a SIM of this device")
 	}
 	if err != nil {
 		return SendCommand{}, err
-	}
-	if !simActive && whatsApp {
-		return SendCommand{}, codedError(errSIMUnavailable, "WhatsApp is not enabled in the phone's latest report")
 	}
 	if !simActive {
 		return SendCommand{}, codedError(errSIMUnavailable, "the SIM is not present in the phone's latest report")
@@ -277,7 +244,7 @@ func (v *Vault) CreateSend(ctx context.Context, req SendRequest) (SendCommand, e
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, NULL, ?)`,
 		commandID, req.UserID, req.ClientID, nullIfEmpty(key.KeyID), req.DeviceID, req.SIMID, req.Recipient, req.Text,
 		intentHash[:], nullIfEmpty(req.IdempotencyKey), now.Format(time.RFC3339Nano),
-		expiry.Format(time.RFC3339Nano), req.AllowQueue, req.channel()); err != nil {
+		expiry.Format(time.RFC3339Nano), req.AllowQueue, channelSMS); err != nil {
 		return SendCommand{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO vault.send_command_history
@@ -286,7 +253,7 @@ func (v *Vault) CreateSend(ctx context.Context, req SendRequest) (SendCommand, e
 		return SendCommand{}, err
 	}
 	command := SendCommand{
-		CommandID: commandID, DeviceID: req.DeviceID, SIMID: req.SIMID, Channel: req.channel(), State: "queued",
+		CommandID: commandID, DeviceID: req.DeviceID, SIMID: req.SIMID, Channel: channelSMS, State: "queued",
 		CreatedAt: now, ExpiresAt: expiry, AllowQueue: req.AllowQueue, Parts: []CommandPart{},
 		History: []SendCommandTransition{{State: "queued", At: now}},
 	}

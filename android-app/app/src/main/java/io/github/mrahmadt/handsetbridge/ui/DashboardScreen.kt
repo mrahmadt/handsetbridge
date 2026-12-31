@@ -3,8 +3,6 @@ package io.github.mrahmadt.handsetbridge.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -66,12 +64,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.R
 import io.github.mrahmadt.handsetbridge.app.BridgeSettings
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
 import io.github.mrahmadt.handsetbridge.net.LocalNetwork
-import io.github.mrahmadt.handsetbridge.whatsapp.WhatsAppNotificationListener
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -110,8 +106,6 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
     var permissionEpoch by remember { mutableIntStateOf(0) }
     var confirmUnpair by remember { mutableStateOf(false) }
     var confirmSending by remember { mutableStateOf(false) }
-    var confirmWhatsApp by remember { mutableStateOf(false) }
-    var confirmWhatsAppSending by remember { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         pendingPermission?.let(viewModel::onPermissionResult)
@@ -189,20 +183,6 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 onLimit = viewModel::setHourlyLimit,
             )
 
-            if (BuildConfig.EXPERIMENTAL_WHATSAPP) {
-                SectionHeader("WhatsApp")
-                WhatsAppSection(
-                    state = state,
-                    onToggle = { enable -> if (enable) confirmWhatsApp = true else viewModel.setWhatsAppEnabled(false) },
-                    onToggleSending = { enable ->
-                        if (enable) confirmWhatsAppSending = true else viewModel.setAllowWhatsAppSending(false)
-                    },
-                    onLimit = viewModel::setWhatsAppHourlyLimit,
-                    onNotificationAccess = { openNotificationAccess(context) },
-                    onAccessibility = { openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                )
-            }
-
             SectionHeader("Recent sends")
             RecentSends(state)
 
@@ -272,55 +252,6 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 }) { Text("Allow sending") }
             },
             dismissButton = { TextButton(onClick = { confirmSending = false }) { Text("Cancel") } },
-        )
-    }
-
-    if (BuildConfig.EXPERIMENTAL_WHATSAPP && confirmWhatsApp) {
-        AlertDialog(
-            onDismissRequest = { confirmWhatsApp = false },
-            title = { Text("Sync WhatsApp messages?") },
-            text = {
-                Text(
-                    "HandsetBridge will read WhatsApp's notifications and upload the messages in them (text, chat " +
-                        "name and sender name) to your gateway. Android will ask you to allow notification access; " +
-                        "notifications from every other app are ignored. Apps on the gateway still need a separate " +
-                        "WhatsApp permission before they can see these messages.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmWhatsApp = false
-                    viewModel.setWhatsAppEnabled(true)
-                    if (!state.grants.notificationAccess) openNotificationAccess(context)
-                }) { Text("Turn on") }
-            },
-            dismissButton = { TextButton(onClick = { confirmWhatsApp = false }) { Text("Cancel") } },
-        )
-    }
-
-    if (BuildConfig.EXPERIMENTAL_WHATSAPP && confirmWhatsAppSending) {
-        AlertDialog(
-            onDismissRequest = { confirmWhatsAppSending = false },
-            title = { Text("Allow WhatsApp sending?") },
-            text = {
-                Text(
-                    "Your gateway will be able to send WhatsApp messages from your account. HandsetBridge answers a " +
-                        "chat through its WhatsApp notification when one is showing. Otherwise it uses an Android " +
-                        "accessibility service that opens WhatsApp, types the message and presses Send, turning the " +
-                        "screen on if needed. The screen shows WhatsApp for a few seconds, and an unsent draft in that " +
-                        "chat is replaced. It cannot do this while the phone is locked with a PIN, pattern or password.\n\n" +
-                        "WhatsApp's terms do not allow automated messages, and WhatsApp may restrict accounts that send " +
-                        "them. Sending stays limited to ${state.settings.whatsAppHourlyLimit} messages per hour.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmWhatsAppSending = false
-                    viewModel.setAllowWhatsAppSending(true)
-                    if (!state.grants.whatsAppAccessibility) openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                }) { Text("Allow sending") }
-            },
-            dismissButton = { TextButton(onClick = { confirmWhatsAppSending = false }) { Text("Cancel") } },
         )
     }
 
@@ -421,24 +352,6 @@ private fun requestBatteryExemption(context: android.content.Context) {
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         } catch (_: ActivityNotFoundException) {
         }
-    }
-}
-
-private fun openNotificationAccess(context: Context) {
-    val component = ComponentName(context, WhatsAppNotificationListener::class.java).flattenToString()
-    val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
-    try {
-        context.startActivity(detail)
-    } catch (_: ActivityNotFoundException) {
-        openSystemSettings(context, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-    }
-}
-
-private fun openSystemSettings(context: Context, action: String) {
-    try {
-        context.startActivity(Intent(action))
-    } catch (_: ActivityNotFoundException) {
     }
 }
 
@@ -651,100 +564,6 @@ private fun SendingSection(state: DashboardState, onToggle: (Boolean) -> Unit, o
             }
         },
         colors = transparentItem(),
-    )
-}
-
-@Composable
-private fun WhatsAppSection(
-    state: DashboardState,
-    onToggle: (Boolean) -> Unit,
-    onToggleSending: (Boolean) -> Unit,
-    onLimit: (Int) -> Unit,
-    onNotificationAccess: () -> Unit,
-    onAccessibility: () -> Unit,
-) {
-    val grants = state.grants
-    val enabled = state.settings.whatsAppEnabled
-    val sending = enabled && state.settings.allowWhatsAppSending
-    if (!grants.whatsAppInstalled && !enabled) {
-        ListItem(
-            headlineContent = { Text("WhatsApp is not installed") },
-            supportingContent = { Text("Install WhatsApp on this phone to sync and send WhatsApp messages.") },
-            colors = transparentItem(),
-        )
-        return
-    }
-    ListItem(
-        headlineContent = { Text("Sync WhatsApp messages") },
-        supportingContent = {
-            Text(
-                when {
-                    !enabled -> "Off. WhatsApp messages stay on this phone."
-                    !grants.notificationAccess -> "On, but notification access is missing, so nothing is captured."
-                    else -> "On. Messages from WhatsApp notifications are uploaded."
-                },
-            )
-        },
-        trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
-        colors = transparentItem(),
-        modifier = Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle),
-    )
-    if (enabled && !grants.notificationAccess) {
-        FilledTonalButton(onClick = onNotificationAccess, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text("Allow notification access")
-        }
-    }
-    if (!enabled) return
-    ListItem(
-        headlineContent = { Text("Allow WhatsApp sending") },
-        supportingContent = {
-            Text(
-                when {
-                    !sending -> "Off. The gateway cannot send WhatsApp messages."
-                    !grants.whatsAppAccessibility ->
-                        "On, but the accessibility service is off: only chats with a WhatsApp notification can be answered."
-                    else -> "On. The gateway can send WhatsApp messages from this phone."
-                },
-            )
-        },
-        trailingContent = { Switch(checked = sending, onCheckedChange = null) },
-        colors = transparentItem(),
-        modifier = Modifier.toggleable(value = sending, role = Role.Switch, onValueChange = onToggleSending),
-    )
-    if (sending && !grants.whatsAppAccessibility) {
-        FilledTonalButton(onClick = onAccessibility, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text("Turn on the accessibility service")
-        }
-    }
-    if (sending) {
-        var slider by remember(state.settings.whatsAppHourlyLimit) {
-            mutableFloatStateOf(state.settings.whatsAppHourlyLimit.toFloat())
-        }
-        val shown = slider.roundToInt()
-        ListItem(
-            headlineContent = { Text("WhatsApp hourly limit") },
-            supportingContent = {
-                Column {
-                    Text("At most $shown WhatsApp ${if (shown == 1) "message" else "messages"} per hour, counted on this phone.")
-                    Slider(
-                        value = slider,
-                        onValueChange = { slider = it },
-                        onValueChangeFinished = { onLimit(slider.roundToInt()) },
-                        valueRange = BridgeSettings.MIN_HOURLY_LIMIT.toFloat()..BridgeSettings.MAX_WHATSAPP_HOURLY_LIMIT.toFloat(),
-                        modifier = Modifier.semantics { stateDescription = "$shown per hour" },
-                    )
-                }
-            },
-            colors = transparentItem(),
-        )
-    }
-    Text(
-        "Only messages WhatsApp shows as notifications are captured: muted chats and the chat open on screen are " +
-            "missed, and earlier history is not imported. On Android 13 and later, allow restricted settings in " +
-            "HandsetBridge's App info first if Android blocks these switches.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

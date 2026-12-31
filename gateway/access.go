@@ -83,12 +83,11 @@ func currentKey(ctx context.Context, q keyQueryer, userID, clientID string, gran
 
 type accessScope []AccessTarget
 
-// allows reports whether the scope covers a device line. A phone's WhatsApp
-// line is never implied: neither all-phones nor whole-phone access includes
-// it, only a target naming its exact sim_id.
+// allows reports whether the scope covers a device line. A reserved line is
+// never allowed.
 func (scope accessScope) allows(deviceID, simID string) bool {
-	if isWhatsAppLine(simID) {
-		return experimentalWhatsApp && slices.Contains(scope, AccessTarget{DeviceID: deviceID, SIMID: simID})
+	if isReservedLine(simID) {
+		return false
 	}
 	if scope == nil {
 		return true
@@ -111,8 +110,7 @@ func (scope accessScope) filterDevices(devices []Device) []Device {
 }
 
 // Apply to both the high-water query and each page, before ordering/limiting.
-// A specific SIM can never match a NULL m.sim_id. WhatsApp messages carry
-// their line's sim_id, so only an exact target reaches them.
+// A specific SIM can never match a NULL m.sim_id. Only SMS rows are served.
 func (scope accessScope) constrainMessages(query string, args []any) (string, []any) {
 	if scope == nil {
 		return query + ` AND m.channel='sms'`, args
@@ -120,9 +118,7 @@ func (scope accessScope) constrainMessages(query string, args []any) (string, []
 	if len(scope) == 0 {
 		return query + ` AND 0`, args
 	}
-	if !experimentalWhatsApp {
-		query += ` AND m.channel='sms'`
-	}
+	query += ` AND m.channel='sms'`
 	clauses := make([]string, 0, len(scope))
 	for _, target := range scope {
 		args = append(args, target.DeviceID)

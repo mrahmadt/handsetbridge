@@ -7,6 +7,15 @@ and the gateway image share one version number.
 
 ## [Unreleased]
 
+### Removed
+
+- The debug-only WhatsApp experiment. The app no longer contains its
+  notification listener, Accessibility service or `WAKE_LOCK` permission, and
+  the gateway no longer has the `experimental_whatsapp` build or the
+  always-`null` `whatsapp` field in device records. Schema v10 is unchanged;
+  rows an experimental build wrote stay stored but are never listed, searched,
+  granted or sent.
+
 ## [1.0.0-rc.1] - 2026-12-24
 
 First public release candidate. Please test it with your own phones and

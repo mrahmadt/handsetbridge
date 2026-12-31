@@ -40,10 +40,9 @@ type PhoneMessage struct {
 	OccurredAt      time.Time `json:"occurred_at"`
 	Read            bool      `json:"read"`
 	Body            string    `json:"body"`
-	// Omitted for SMS, so SMS frames re-marshal to the same replay digest.
-	Channel    string `json:"channel,omitempty"`
-	ChatTitle  string `json:"chat_title,omitempty"`
-	SenderName string `json:"sender_name,omitempty"`
+	// Channel may be "sms" and is usually omitted, so SMS frames re-marshal to
+	// the same replay digest.
+	Channel string `json:"channel,omitempty"`
 }
 
 type PhoneRepository interface {
@@ -72,7 +71,6 @@ type helloAckFrame struct {
 	ServerTime  time.Time     `json:"server_time"`
 	WindowStart time.Time     `json:"window_start"`
 	SIMs        []helloAckSIM `json:"sims"`
-	WhatsApp    *helloAckSIM  `json:"whatsapp,omitempty"`
 	Limits      helloLimits   `json:"limits"`
 }
 
@@ -94,8 +92,6 @@ type commandFrame struct {
 	Recipient     string    `json:"recipient"`
 	Text          string    `json:"text"`
 	ExpiresAt     time.Time `json:"expires_at"`
-	// Channel is omitted for SMS; "whatsapp" sends through the WhatsApp line.
-	Channel string `json:"channel,omitempty"`
 }
 
 type cancelFrame struct {

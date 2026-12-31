@@ -3,7 +3,6 @@ package io.github.mrahmadt.handsetbridge.ui
 import io.github.mrahmadt.handsetbridge.data.CommandPhase
 import io.github.mrahmadt.handsetbridge.data.CommandRow
 import io.github.mrahmadt.handsetbridge.data.CommandState
-import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 
 /** Keeps only the last digits of a recipient; the dashboard never shows a full number or any body. */
 internal fun maskRecipient(address: String): String {
@@ -27,10 +26,9 @@ data class SendActivity(
 )
 
 internal fun describeSend(row: CommandRow): SendActivity {
-    val whatsApp = row.simKey == FrameCodec.WHATSAPP_KEY
     val (label, tone) = when {
         row.state == CommandState.DELIVERED -> "Delivered" to ActivityTone.GOOD
-        row.state == CommandState.SUBMITTED -> (if (whatsApp) "Sent in WhatsApp" else "Sent to carrier") to ActivityTone.GOOD
+        row.state == CommandState.SUBMITTED -> "Sent to carrier" to ActivityTone.GOOD
         row.state == CommandState.FAILED -> ("Failed" + reasonSuffix(row.reason)) to ActivityTone.PROBLEM
         row.state == CommandState.OUTCOME_UNKNOWN -> "Outcome unknown" to ActivityTone.PROBLEM
         row.state == CommandState.CANCELLED -> "Cancelled" to ActivityTone.NEUTRAL
@@ -38,8 +36,7 @@ internal fun describeSend(row: CommandRow): SendActivity {
         row.phase == CommandPhase.ATTEMPTED -> "Sending" to ActivityTone.NEUTRAL
         else -> "Waiting" to ActivityTone.NEUTRAL
     }
-    val recipient = maskRecipient(row.recipient).let { if (whatsApp) "WhatsApp $it" else it }
-    return SendActivity(row.commandId, recipient, label, tone, row.receivedAtMs)
+    return SendActivity(row.commandId, maskRecipient(row.recipient), label, tone, row.receivedAtMs)
 }
 
 private fun reasonSuffix(reason: String?): String = when (reason) {
@@ -50,8 +47,5 @@ private fun reasonSuffix(reason: String?): String = when (reason) {
     "sim_unavailable", "sim_epoch_mismatch" -> ": SIM changed"
     "permission_denied" -> ": permission missing"
     "invalid_request" -> ": invalid request"
-    "accessibility_off" -> ": WhatsApp accessibility service is off"
-    "device_locked" -> ": phone was locked"
-    "whatsapp_not_installed", "whatsapp_unavailable" -> ": WhatsApp unavailable"
     else -> ": ${reason.replace('_', ' ')}"
 }

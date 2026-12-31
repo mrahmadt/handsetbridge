@@ -4,9 +4,8 @@ Build, test and sign on your own machine. Pushes, pull requests and tags
 don't start builds or publish anything. GitHub Releases hosts the files you
 upload manually. Users build the gateway from source with `./setup.sh`.
 
-The `1.0.0-rc.1` APK and gateway support SMS only. Keep the
-[experimental build](../gateway/README.md#experimental-build) separate.
-Run commands from the repository root unless noted.
+HandsetBridge supports SMS only. Run commands from the repository root unless
+noted.
 
 ## One-time setup
 
@@ -67,7 +66,7 @@ version=1.0.0-rc.1
 GATEWAY_IMAGE="handsetbridge-gateway:$version"
 docker build --target test -t handsetbridge-gateway:test gateway
 docker run --rm --network none handsetbridge-gateway:test \
-  go test -race -tags 'libsqlite3 sqlite_omit_load_extension experimental_whatsapp' -count=1 ./...
+  go test -race -tags 'libsqlite3 sqlite_omit_load_extension' -count=1 ./...
 docker build --target runtime --build-arg VERSION="$version" -t "$GATEWAY_IMAGE" gateway
 scripts/release/verify-gateway.sh "$GATEWAY_IMAGE" "$version"
 (cd android-app && ./gradlew testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleRelease)
@@ -162,8 +161,8 @@ scripts/release/verify-apk.sh "$apk" "$version"
 ```
 
 The verifier checks the signer, package and version, the SMS components and
-permissions, and the absence of the experimental services and development
-trust overrides. Maintainers should also compare the download with the
+permissions, and the absence of notification-listener and Accessibility
+services and development trust overrides. Maintainers should also compare the download with the
 original file using `cmp "$apk" "$dist/HandsetBridge-$version.apk"`.
 
 ## Signed APK checks

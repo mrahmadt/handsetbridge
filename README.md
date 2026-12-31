@@ -15,10 +15,13 @@ apps use a plain [HTTPS JSON API](docs/phase-2/api.md), and signed
 [webhooks](docs/phase-2/webhooks.md) push new messages and send-status changes
 to your services. Texts go out from your own number at your normal plan rates.
 
-> **1.0.0-rc.1 is an SMS-only release candidate.** Debug builds have run on
-> one physical phone and Android 12–17 emulators. The [release checklist](docs/phase-2/release-checklist.md)
-> tracks signing, public HTTPS and testing on more phones before 1.0.0. Please
-> [tell us how it works on yours](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml).
+> **Status: [1.0.0-rc.1](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1)
+> is an SMS-only pre-release.** Debug builds have run on one physical phone
+> and Android 12–17 emulators. The signed APK installs on Android 16 and 17
+> emulators, but pairing and sending with it through a publicly trusted HTTPS
+> gateway hasn't been tested yet. The [release checklist](docs/phase-2/release-checklist.md)
+> lists what is verified and what remains before 1.0.0. Please
+> [tell us how it works on your phone](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml).
 
 ## Features
 
@@ -44,10 +47,6 @@ to your services. Texts go out from your own number at your normal plan rates.
   sync records which SIM each message used.
 - **Resilient:** reconnects after network loss, gateway restarts, app kills and
   reboots. Sends can wait in a queue with a deadline while a phone is offline.
-
-The [WhatsApp experiment](android-app/README.md#whatsapp) requires separate
-development builds. The release APK has no notification listener or
-Accessibility service.
 
 ## How it works
 
@@ -87,10 +86,13 @@ release app accepts only publicly trusted HTTPS certificates), and an
 1. **Install the gateway** on the server:
 
    ```sh
-   git clone https://github.com/mrahmadt/handsetbridge.git
+   git clone --branch v1.0.0-rc.1 https://github.com/mrahmadt/handsetbridge.git
    cd handsetbridge
    ./setup.sh --domain sms.example.com
    ```
+
+   The tag builds the gateway that matches the released app; `main` may be
+   ahead of it.
 
    The installer builds and tests the gateway and creates the encrypted
    database and its key; Caddy obtains a public HTTPS certificate. It then
@@ -103,8 +105,8 @@ release app accepts only publicly trusted HTTPS certificates), and an
    [scan the MFA code](docs/phase-2/deployment.md#create-the-admin-account-and-enable-mfa)
    with your authenticator app.
 
-3. **Install the Android app.** Download `HandsetBridge-<version>.apk` from
-   [Releases](https://github.com/mrahmadt/handsetbridge/releases) and
+3. **Install the Android app.** Download `HandsetBridge-1.0.0-rc.1.apk` from
+   the [release page](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1) and
    [verify it](#verify-the-download). Open it on the phone and allow your
    browser or file manager to install unknown apps. If Google Play Protect
    shows **App scan recommended**, choose **Scan app**.
@@ -208,6 +210,8 @@ matter.
 
 ## Good to know
 
+- **SMS only:** no MMS, RCS, contact names, WhatsApp or other messaging apps.
+  The app has no notification listener or Accessibility service.
 - **Sideloaded only:** Google Play restricts SMS permissions to default SMS apps
   and a few approved uses, so HandsetBridge is not on Google Play. Install the APK from GitHub
   Releases or build it yourself.

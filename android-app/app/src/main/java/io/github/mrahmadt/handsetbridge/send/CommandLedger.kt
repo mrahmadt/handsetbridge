@@ -5,11 +5,10 @@ import io.github.mrahmadt.handsetbridge.data.CommandRow
 import io.github.mrahmadt.handsetbridge.data.CommandState
 import io.github.mrahmadt.handsetbridge.data.SendLogRow
 import io.github.mrahmadt.handsetbridge.data.StoreTx
-import io.github.mrahmadt.handsetbridge.protocol.CHANNEL_WHATSAPP
+import io.github.mrahmadt.handsetbridge.protocol.CHANNEL_SMS
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 import io.github.mrahmadt.handsetbridge.protocol.Inbound
 import io.github.mrahmadt.handsetbridge.protocol.ReportPart
-import io.github.mrahmadt.handsetbridge.protocol.WhatsAppFields
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.MetaKeys
 import io.github.mrahmadt.handsetbridge.sync.NewMessage
@@ -50,8 +49,8 @@ class CommandLedger(
             commandId = command.commandId,
             deliveryToken = command.deliveryToken,
             simId = command.simId,
-            // A channel that disagrees with the line key leaves no usable line, so the command fails before any attempt.
-            simKey = if ((command.channel == CHANNEL_WHATSAPP) == (command.simKey == FrameCodec.WHATSAPP_KEY)) command.simKey else "",
+            // Only SMS has a line on this phone; any other channel is stored without one, so it can never be sent.
+            simKey = if (command.channel == CHANNEL_SMS) command.simKey else "",
             simEpoch = command.simEpoch,
             recipient = command.recipient,
             text = command.text,
@@ -141,25 +140,6 @@ class CommandLedger(
         return updated
     }
 
-    suspend fun applyWhatsAppOutcome(tx: StoreTx, commandId: String, outcome: WhatsAppOutcome): CommandRow? {
-        val row = tx.getCommand(commandId) ?: return null
-        if (row.attemptAtMs == null) return row
-        val (state, reason) = when (outcome) {
-            WhatsAppOutcome.Submitted -> CommandState.SUBMITTED to null
-            WhatsAppOutcome.Delivered -> CommandState.DELIVERED to null
-            is WhatsAppOutcome.Failed -> CommandState.FAILED to outcome.reason
-            is WhatsAppOutcome.Unknown -> CommandState.OUTCOME_UNKNOWN to outcome.reason
-        }
-        if (!canTransition(row.state, state) || row.state == state) return row
-        var updated = row.copy(state = state, reason = reason)
-        updated = if (state == CommandState.SUBMITTED || state == CommandState.DELIVERED) {
-            enqueueOutgoing(tx, updated)
-        } else {
-            updated.copy(text = "")
-        }
-        return finish(tx, updated, notAttempted = false)
-    }
-
     /** A report was acknowledged: stop retrying it and schedule the next state change, if any. */
     suspend fun onReportAcked(tx: StoreTx, commandId: String, eventId: String, nowMs: Long): CommandRow? {
         val row = tx.getCommand(commandId) ?: return null
@@ -211,7 +191,6 @@ class CommandLedger(
                 occurredAtMs = row.attemptAtMs ?: row.receivedAtMs,
                 read = true,
                 body = FrameCodec.sanitizeBody(row.text),
-                whatsapp = if (row.simKey == FrameCodec.WHATSAPP_KEY) WhatsAppFields(null, null) else null,
             )
         } else {
             null

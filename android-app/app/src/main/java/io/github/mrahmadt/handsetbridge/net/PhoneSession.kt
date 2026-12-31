@@ -1,13 +1,11 @@
 package io.github.mrahmadt.handsetbridge.net
 
-import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.protocol.AckSim
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 import io.github.mrahmadt.handsetbridge.protocol.Inbound
 import io.github.mrahmadt.handsetbridge.protocol.ProtocolException
 import io.github.mrahmadt.handsetbridge.protocol.SimInfo
-import io.github.mrahmadt.handsetbridge.protocol.WhatsAppHello
 import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.FrameSink
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
@@ -15,7 +13,6 @@ import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.MetaKeys
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
 import io.github.mrahmadt.handsetbridge.sync.SyncEngine
-import io.github.mrahmadt.handsetbridge.whatsapp.WhatsAppCapture
 
 enum class Tick {
     /** SMS provider changed. */
@@ -32,9 +29,6 @@ enum class Tick {
 
     /** Permissions or other local state changed; re-evaluate everything. */
     KICK,
-
-    /** WhatsApp messages were captured into the outbox. */
-    CAPTURED,
     HELLO_ACK_TIMEOUT,
 }
 
@@ -72,7 +66,6 @@ class PhoneSession(
     private val status: StatusBoard,
     private val out: FrameSink,
     private val pipelineLimit: Int = PIPELINE_LIMIT,
-    private val whatsapp: WhatsAppCapture? = null,
 ) {
     private var ready = false
     private var ackedThrough = 0L
@@ -80,7 +73,6 @@ class PhoneSession(
     private var helloSending = false
     private var helloBackfillPending = false
     private var helloSims: List<SimInfo> = emptyList()
-    private var helloWhatsApp: WhatsAppHello? = null
     private var scanNeeded = false
     private var lastScanAtMs: Long? = null
     private var completeSentFor: Long? = null
@@ -89,7 +81,6 @@ class PhoneSession(
         helloSims = sims.current()
         helloSending = policy.allowRemoteSending()
         helloBackfillPending = sync.backfillPending()
-        helloWhatsApp = currentWhatsApp()
         val known = store.transaction { unreportedCommandIds(MAX_KNOWN_COMMANDS) }
         val hello = FrameCodec.hello(
             streamId = config.streamId,
@@ -100,7 +91,6 @@ class PhoneSession(
             backfillPending = helloBackfillPending,
             sims = helloSims,
             knownCommands = known,
-            whatsapp = helloWhatsApp,
         )
         return if (out.send(hello)) Directive.Continue else Directive.Close(1011, "send failed")
     }
@@ -131,7 +121,6 @@ class PhoneSession(
                 scanNeeded = true
                 driveSync()
             }
-            Tick.CAPTURED -> driveSync()
             Tick.HOUSEKEEPING -> {
                 executor.housekeeping(out)
                 driveSync()
@@ -170,9 +159,7 @@ class PhoneSession(
         sync.configure(windowStart, subscriptionToSimId)
         sync.adoptWindow(windowStart)
         val rebound = sync.adoptSimBindings()
-        val line = frame.whatsapp?.takeIf { it.key == FrameCodec.WHATSAPP_KEY && helloWhatsApp != null }
-        executor.onSessionStart(frame.sims + listOfNotNull(line))
-        if (BuildConfig.EXPERIMENTAL_WHATSAPP && line != null) whatsapp?.onLineBound(line.simId)
+        executor.onSessionStart(frame.sims)
 
         ready = true
         scanNeeded = true
@@ -225,15 +212,9 @@ class PhoneSession(
 
     private suspend fun needsFreshHello(): Boolean {
         if (policy.allowRemoteSending() != helloSending) return true
-        if (currentWhatsApp() != helloWhatsApp) return true
         fun List<SimInfo>.identity() = map { it.key to it.subscriptionId }.sortedBy { it.first }
         return sims.current().identity() != helloSims.identity()
     }
-
-    private fun currentWhatsApp(): WhatsAppHello? =
-        if (BuildConfig.EXPERIMENTAL_WHATSAPP && whatsapp != null && policy.whatsAppEnabled()) {
-            WhatsAppHello(policy.allowWhatsAppSending())
-        } else null
 
     private suspend fun driveSync(): Directive {
         pump()

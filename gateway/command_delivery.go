@@ -34,7 +34,6 @@ type commandDelivery struct {
 	Text      string    `json:"text"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Token     string    `json:"delivery_token"`
-	Channel   string    `json:"channel"`
 
 	CancelRequested bool `json:"-"`
 }
@@ -108,10 +107,10 @@ func (v *Vault) claimQueued(ctx context.Context, phone DevicePrincipal, commandI
 	var keyID sql.NullString
 	var cancelRequested int
 	err = tx.QueryRowContext(ctx, `SELECT client_id, key_id, state, expires_at, device_id, sim_id,
-		recipient, message_text, cancellation_requested, channel FROM vault.send_commands
-		WHERE command_id=? AND user_id=? AND device_id=?`, commandID, phone.UserID, phone.DeviceID).
+		recipient, message_text, cancellation_requested FROM vault.send_commands
+		WHERE command_id=? AND user_id=? AND device_id=? AND channel='sms'`, commandID, phone.UserID, phone.DeviceID).
 		Scan(&clientID, &keyID, &state, &expiry, &delivery.DeviceID, &delivery.SIMID, &delivery.Recipient,
-			&delivery.Text, &cancelRequested, &delivery.Channel)
+			&delivery.Text, &cancelRequested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return commandDelivery{}, errCommandNotFound
 	}
@@ -187,10 +186,10 @@ func (v *Vault) redeliverUnconfirmed(ctx context.Context, phone DevicePrincipal,
 	var keyID, received sql.NullString
 	var cancelRequested int
 	err = tx.QueryRowContext(ctx, `SELECT client_id, key_id, state, expires_at, device_id, sim_id,
-		recipient, message_text, received_at, cancellation_requested, channel FROM vault.send_commands
-		WHERE command_id=? AND user_id=? AND device_id=?`, commandID, phone.UserID, phone.DeviceID).
+		recipient, message_text, received_at, cancellation_requested FROM vault.send_commands
+		WHERE command_id=? AND user_id=? AND device_id=? AND channel='sms'`, commandID, phone.UserID, phone.DeviceID).
 		Scan(&clientID, &keyID, &state, &expiry, &delivery.DeviceID, &delivery.SIMID, &delivery.Recipient,
-			&delivery.Text, &received, &cancelRequested, &delivery.Channel)
+			&delivery.Text, &received, &cancelRequested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return commandDelivery{}, errCommandNotFound
 	}

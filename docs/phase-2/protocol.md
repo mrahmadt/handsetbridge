@@ -7,10 +7,7 @@ implementation needs a change, change this file in the same edit and say so.
 Transport and invariants come from `docs/phase-1/architecture.md`; this file
 pins the exact wire format. Where they disagree, this file wins for v1.
 
-**Release scope:** v1 in `1.0.0-rc.1` supports SMS only. All WhatsApp fields,
-frames and operations below describe a separate [experimental build](../../gateway/README.md#experimental-build).
-The default gateway rejects a `hello` offering that line and a
-`message.upsert` using that channel with `INVALID_FRAME`.
+**Scope:** v1 carries SMS only.
 
 ## Transport
 
@@ -52,11 +49,7 @@ The default gateway rejects a `hello` offering that line and a
 - `backfill_pending`: the phone still has history in its window to upload.
 - `known_commands`: every `command_id` the phone has **durably** stored and not
   yet had acknowledged as reported (≤ 200 ids).
-- Experimental only: `"whatsapp":{"key":"whatsapp","sending_enabled":true}`
-  offers the phone's WhatsApp line. It is present only while the
-  app's "Sync WhatsApp messages" switch is on; `key` is always `"whatsapp"`, and
-  `sending_enabled` mirrors "Allow WhatsApp sending". No SIM may use the key `whatsapp`.
-  A gateway older than this field closes the socket 1008, so update the gateway first.
+- The SIM key `whatsapp` is reserved; a `hello` using it is an invalid frame.
 - The phone must not send anything else until it receives `hello_ack`.
 
 ### `message.upsert` (unchanged from the Phase 2 gateway)
@@ -79,30 +72,8 @@ The default gateway rejects a `hello` offering that line and a
   a SIM binding changed, after the gateway was restored from a backup, or after a
   wider history window was chosen therefore never creates duplicates.
 - A frame without a valid `message_key` is an invalid frame (close 1008).
-
-Experimental WhatsApp messages use the same frame with three more fields:
-
-```json
-"message":{"message_key":"w1798080574000:3f1c0d5e9a7b2c4d6e8f","sim_id":"wa_…",
-           "address_original":"120363000000000000@g.us","direction":"incoming",
-           "occurred_at":"2026-12-23T04:00:00Z","read":false,"body":"…",
-           "channel":"whatsapp","chat_title":"Family","sender_name":"Contact"}
-```
-
-- `channel` is `"sms"` (or omitted) for SMS and `"whatsapp"` for WhatsApp. An SMS frame
-  must not use a `wa_` `sim_id` or carry `chat_title`/`sender_name`.
-- A WhatsApp frame must use exactly this device's WhatsApp line `sim_id` from
-  `hello_ack.whatsapp`. `address_original` is the chat ID (`<digits>@s.whatsapp.net`,
-  `<digits>@lid` or `<digits>-<digits>@g.us`), or `+<E.164>` for a message the
-  gateway sent to a number. `chat_title` and `sender_name` are optional, at most
-  128 characters without control characters. `sender_name` is set only for other
-  people's messages in a group.
-- The phone captures WhatsApp messages from WhatsApp's own notifications. Their
-  `message_key` is `w<time ms>:<first 10 bytes of SHA-256 over chat, time, sender
-  and text, in hex>`, so WhatsApp re-posting a notification never duplicates a message.
-  Muted chats, a chat open on screen and edits or deletions are not captured, and
-  media files are never uploaded: only the notification's text is.
-
+- `channel` is optional; when present it must be `"sms"`. `sim_id` values
+  starting with `wa_` are reserved. Either violation is an invalid frame.
 - `seq` is a contiguous per-stream counter starting at `ack + 1` from `hello_ack`.
 - The phone **pipelines** up to 100 unacknowledged frames; the gateway ingests
   sequentially and acknowledges the highest contiguous committed `seq`.
@@ -151,7 +122,7 @@ records it and will not redeliver that command.
   `state` ∈ `submitted`, `delivered`, `failed`, `outcome-unknown`, `cancelled`, `expired`.
 - `parts[].state` ∈ `sent`, `delivered`, `failed`; `result_code` is the Android
   `SmsManager`/`Activity` result (`-1` = OK for sent callbacks, otherwise
-  `RESULT_ERROR_*`); max 20 parts. WhatsApp reports carry no parts. The gateway stores the latest `parts` and
+  `RESULT_ERROR_*`); max 20 parts. The gateway stores the latest `parts` and
   `reason` for the command and returns them from `handsetbridge_get_send_status`.
 - Each report has its own fresh `event_id` and is retried (same `event_id`)
   until `command.ack` arrives. Late reports refine `outcome-unknown` but never
@@ -181,11 +152,6 @@ records it and will not redeliver that command.
 - `sim_id` is stable per (device, `key`); `epoch` increments each time that
   binding becomes active again after being absent from a hello. Sims in the DB
   that are absent from the latest hello become inactive (`SIM_UNAVAILABLE`).
-- Experimental only: `"whatsapp":{"key":"whatsapp","sim_id":"wa_<hex>","epoch":1,"slot":-1}`
-  binds the WhatsApp line when the hello offered one. Its `sim_id`
-  (`wa_<16 hex>`) is stable per device and its `epoch` follows the SIM rule. A
-  hello without `whatsapp` makes the line inactive. Until this binding arrives the
-  phone holds WhatsApp captures in memory.
 
 ### `ack`
 
@@ -201,10 +167,6 @@ records it and will not redeliver that command.
  "expires_at":"2026-12-23T04:05:00Z"}
 ```
 
-`channel` is omitted for SMS. An experimental command uses
-`"channel":"whatsapp"`, the line's `sim_id`,
-`sim_key: "whatsapp"` and its epoch; `recipient` is a chat ID or `+<E.164>`.
-
 The gateway commits `queued → dispatched` (and the token hash) **before**
 writing the frame. Delivery rules:
 
@@ -214,9 +176,8 @@ writing the frame. Delivery rules:
    `command.received` for **and** that is absent from `hello.known_commands` is
    redelivered with a **rotated** `delivery_token` (same `command_id`). A
    command listed in `known_commands` is never redelivered.
-3. The gateway never dispatches an SMS command to a device whose
-   `hello.sending_enabled` is false, nor a WhatsApp command while
-   `hello.whatsapp.sending_enabled` is false or absent: such commands stay `queued`
+3. The gateway never dispatches a command to a device whose
+   `hello.sending_enabled` is false: such commands stay `queued`
    (they expire normally) and a send with `allow_queue:false` returns
    `SENDING_PAUSED`.
 
@@ -231,24 +192,6 @@ Phone-side handling, in this order — each step durable before the next:
    (`divideMessage` + `sendMultipartTextMessage` with sent+delivery
    `PendingIntent`s, targeted subscription).
 4. Report outcomes as above, then upload the outgoing message record.
-
-For a WhatsApp command step 2 checks the recipient, both WhatsApp switches, the
-phone's WhatsApp hourly limit (default 20), clock skew, the acked line and its epoch,
-and that WhatsApp can be reached now. Step 3 then uses one of two paths:
-
-- If the chat has a WhatsApp notification with a Reply action, the phone fills that
-  action. `submitted` follows once WhatsApp re-posts the notification with the
-  message as the user's own; otherwise `outcome-unknown` (`reply_unconfirmed`).
-- Otherwise the phone's Accessibility service wakes the screen, opens the chat (or
-  `wa.me/<number>`), enters the text and presses Send. `submitted` follows when the
-  bubble appears and `delivered` when WhatsApp shows it as delivered or read. The
-  phone returns to the Home screen afterwards.
-
-Failures before Send are `failed` with a reason such as `accessibility_off`,
-`device_locked`, `whatsapp_not_installed`, `chat_not_opened`, `composer_unavailable`,
-`send_button_missing` or `send_click_rejected`. After Send, an unconfirmed result is
-`outcome-unknown` (`send_click_unconfirmed`, `bubble_not_seen`). Delivery detection
-reads WhatsApp's English status labels.
 
 ### `command.cancel`
 
@@ -314,11 +257,6 @@ Request adds an optional `request_id` (lowercase UUID). Response is unchanged.
   `RATE_LIMITED`.
 - `handsetbridge_get_send_status` adds `parts`, `reason` and `delivered_at`/`submitted_at`
   derivable from history.
-- Experimental only: `handsetbridge_list_devices` adds `whatsapp:{sim_id,epoch,active,sending_enabled}`
-  only for a key granted that exact line; messages add `channel`, `chat_title` and
-  `sender_name`; `handsetbridge_search_messages` accepts `channel`; and
-  `handsetbridge_send_whatsapp` takes `{device_id, recipient, text, idempotency_key,
-  allow_queue, expires_at, wait_ms}`. Access rules are in [api.md](api.md#whatsapp).
 - Tool errors keep the existing `errors.New(...)` shape; stable codes appear as
   the message prefix (`DEVICE_OFFLINE: …`).
 
@@ -331,6 +269,5 @@ state transitions. No phone frames or permissions are added. An `ack` or
 ## Out of scope for v1 (documented, not silently dropped)
 
 MMS/RCS, OAuth, multi-user admin UI, message edit/delete mirroring,
-read-state updates after first upload, FCM, ICCID/IMSI. For WhatsApp: media,
-calls, status updates, channels, broadcast lists, reading chats that never posted
-a notification, and the WhatsApp Business API.
+read-state updates after first upload, FCM, ICCID/IMSI, and messaging apps
+such as WhatsApp.

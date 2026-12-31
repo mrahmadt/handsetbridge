@@ -13,7 +13,6 @@ import io.github.mrahmadt.handsetbridge.send.DevicePermissions
 import io.github.mrahmadt.handsetbridge.send.FrameSink
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
 import io.github.mrahmadt.handsetbridge.send.SmsSender
-import io.github.mrahmadt.handsetbridge.send.WhatsAppTransport
 import io.github.mrahmadt.handsetbridge.sync.ProviderSms
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
 import io.github.mrahmadt.handsetbridge.sync.SmsSource
@@ -159,8 +158,6 @@ class InMemoryStore : BridgeStore, StoreTx {
     }
 
     override suspend fun countSendLogSince(sinceMs: Long): Int = sendLog.count { it.atMs > sinceMs }
-    override suspend fun countWhatsAppSendsSince(sinceMs: Long): Int =
-        sendLog.count { it.atMs > sinceMs && commands[it.commandId]?.simKey == "whatsapp" }
     override suspend fun deleteSendLogBefore(beforeMs: Long) {
         sendLog = sendLog.filter { it.atMs >= beforeMs }
     }
@@ -232,29 +229,9 @@ class FakeSmsSender : SmsSender {
 class FakePolicy(
     var sending: Boolean = true,
     var limit: Int = 30,
-    var whatsApp: Boolean = false,
-    var whatsAppSending: Boolean = false,
-    var whatsAppLimit: Int = 20,
 ) : SendPolicy {
     override fun allowRemoteSending(): Boolean = sending
     override fun hourlyLimit(): Int = limit
-    override fun whatsAppEnabled(): Boolean = whatsApp
-    override fun allowWhatsAppSending(): Boolean = whatsAppSending
-    override fun whatsAppHourlyLimit(): Int = whatsAppLimit
-}
-
-data class WhatsAppCall(val commandId: String, val recipient: String, val text: String)
-
-/** Records sends; [notReady] stands in for a missing Accessibility service, a locked phone and the like. */
-class FakeWhatsAppTransport : WhatsAppTransport {
-    val calls = mutableListOf<WhatsAppCall>()
-    var notReady: String? = null
-
-    override fun readiness(recipient: String): String? = notReady
-
-    override fun send(commandId: String, recipient: String, text: String) {
-        calls += WhatsAppCall(commandId, recipient, text)
-    }
 }
 
 class FakePermissions(

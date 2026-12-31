@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -58,8 +59,18 @@ type helloFrame struct {
 	BackfillPending bool       `json:"backfill_pending"`
 	SIMs            []helloSIM `json:"sims"`
 	KnownCommands   []string   `json:"known_commands"`
-	// WhatsApp is omitted by phones that do not offer it (and by older apps).
-	WhatsApp *helloWhatsApp `json:"whatsapp,omitempty"`
+}
+
+// Schema v10 reserves one device line for an experimental, non-SMS channel
+// that this build does not support. Rows an experimental build wrote for it
+// stay in the vault but are never listed, granted, searched or sent through.
+const (
+	reservedLineKey    = "whatsapp"
+	reservedLinePrefix = "wa_"
+)
+
+func isReservedLine(simID string) bool {
+	return strings.HasPrefix(simID, reservedLinePrefix)
 }
 
 type helloAckSIM struct {
@@ -74,7 +85,6 @@ type helloResult struct {
 	Ack         int64
 	WindowStart time.Time
 	SIMs        []helloAckSIM
-	WhatsApp    *helloAckSIM
 	Known       map[string]bool
 }
 
@@ -99,15 +109,12 @@ func (hello helloFrame) validate() error {
 	}
 	keys := make(map[string]bool, len(hello.SIMs))
 	for _, sim := range hello.SIMs {
-		if sim.Key == "" || sim.Key == whatsAppLineKey || !cleanText(sim.Key, maxSIMKeyLength) || keys[sim.Key] ||
+		if sim.Key == "" || sim.Key == reservedLineKey || !cleanText(sim.Key, maxSIMKeyLength) || keys[sim.Key] ||
 			sim.Slot < -1 || sim.Slot > 31 || sim.SubscriptionID < -1 ||
 			!cleanText(sim.Carrier, 128) || !cleanText(sim.DisplayName, 128) {
 			return errInvalidFrame
 		}
 		keys[sim.Key] = true
-	}
-	if hello.WhatsApp != nil && (!experimentalWhatsApp || hello.WhatsApp.Key != whatsAppLineKey) {
-		return errInvalidFrame
 	}
 	known := make(map[string]bool, len(hello.KnownCommands))
 	for _, id := range hello.KnownCommands {
@@ -166,17 +173,14 @@ func (v *Vault) processHello(ctx context.Context, phone DevicePrincipal, hello h
 	if result.SIMs, err = syncSIMsTx(ctx, tx, phone, hello.SIMs, nowText); err != nil {
 		return helloResult{}, err
 	}
-	if result.WhatsApp, err = syncWhatsAppLineTx(ctx, tx, phone, hello.WhatsApp, nowText); err != nil {
-		return helloResult{}, err
-	}
 	syncState, lastSync := "backfilling", any(nil)
 	if !hello.BackfillPending {
 		syncState, lastSync = "ready", nowText
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE vault.devices SET app_version=?, sending_enabled=?,
-		whatsapp_sending_enabled=?, first_connected_at=COALESCE(first_connected_at, ?), sync_state=?,
+		first_connected_at=COALESCE(first_connected_at, ?), sync_state=?,
 		last_sync_at=COALESCE(?, last_sync_at) WHERE user_id=? AND device_id=?`,
-		hello.AppVersion, hello.SendingEnabled, hello.whatsAppSendingEnabled(), nowText, syncState, lastSync,
+		hello.AppVersion, hello.SendingEnabled, nowText, syncState, lastSync,
 		phone.UserID, phone.DeviceID); err != nil {
 		return helloResult{}, err
 	}
@@ -196,11 +200,7 @@ func (v *Vault) processHello(ctx context.Context, phone DevicePrincipal, hello h
 	return result, nil
 }
 
-func (hello helloFrame) whatsAppSendingEnabled() bool {
-	return hello.WhatsApp != nil && hello.WhatsApp.SendingEnabled
-}
-
-// syncSIMsTx refreshes the SIM rows only; the WhatsApp line has its own sync.
+// syncSIMsTx refreshes the SIM rows and leaves a reserved line untouched.
 func syncSIMsTx(ctx context.Context, tx *sql.Tx, phone DevicePrincipal, sims []helloSIM, now string) ([]helloAckSIM, error) {
 	type stored struct {
 		epoch  int
@@ -208,7 +208,7 @@ func syncSIMsTx(ctx context.Context, tx *sql.Tx, phone DevicePrincipal, sims []h
 	}
 	existing := make(map[string]stored)
 	rows, err := tx.QueryContext(ctx, `SELECT sim_key, epoch, active FROM vault.device_sims
-		WHERE user_id=? AND device_id=? AND sim_key<>?`, phone.UserID, phone.DeviceID, whatsAppLineKey)
+		WHERE user_id=? AND device_id=? AND sim_key<>?`, phone.UserID, phone.DeviceID, reservedLineKey)
 	if err != nil {
 		return nil, err
 	}
@@ -278,44 +278,33 @@ type simQueryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// attachSIMs fills every device's inventory; devices without SIMs get an
-// empty, non-nil list so the JSON field is always an array. The WhatsApp line
-// goes into its own field, unfiltered: callers apply the access scope.
+// attachSIMs fills every device's inventory, unfiltered: callers apply the
+// access scope. Devices without SIMs get an empty, non-nil list so the JSON
+// field is always an array.
 func attachSIMs(ctx context.Context, queryer simQueryer, userID string, devices []Device) error {
 	byDevice := make(map[string]*Device, len(devices))
 	for i := range devices {
 		devices[i].SIMs = make([]DeviceSIM, 0)
-		devices[i].WhatsApp = nil
 		byDevice[devices[i].DeviceID] = &devices[i]
 	}
 	if len(devices) == 0 {
 		return nil
 	}
-	rows, err := queryer.QueryContext(ctx, `SELECT s.device_id, s.sim_id, s.sim_key, s.slot, s.carrier,
-		s.display_name, s.epoch, s.active, d.whatsapp_sending_enabled
-		FROM vault.device_sims s JOIN vault.devices d ON d.user_id=s.user_id AND d.device_id=s.device_id
-		WHERE s.user_id=? ORDER BY s.device_id, s.slot, s.sim_id`, userID)
+	rows, err := queryer.QueryContext(ctx, `SELECT device_id, sim_id, slot, carrier, display_name, epoch, active
+		FROM vault.device_sims WHERE user_id=? AND sim_key<>? ORDER BY device_id, slot, sim_id`,
+		userID, reservedLineKey)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var deviceID, key string
+		var deviceID string
 		var sim DeviceSIM
-		var whatsAppSending bool
-		if err := rows.Scan(&deviceID, &sim.SIMID, &key, &sim.Slot, &sim.Carrier, &sim.DisplayName,
-			&sim.Epoch, &sim.Active, &whatsAppSending); err != nil {
+		if err := rows.Scan(&deviceID, &sim.SIMID, &sim.Slot, &sim.Carrier, &sim.DisplayName,
+			&sim.Epoch, &sim.Active); err != nil {
 			return err
 		}
-		device := byDevice[deviceID]
-		switch {
-		case device == nil:
-		case key == whatsAppLineKey:
-			if experimentalWhatsApp {
-				device.WhatsApp = &DeviceWhatsApp{SIMID: sim.SIMID, Epoch: sim.Epoch, Active: sim.Active,
-					SendingEnabled: sim.Active && whatsAppSending}
-			}
-		default:
+		if device := byDevice[deviceID]; device != nil {
 			device.SIMs = append(device.SIMs, sim)
 		}
 	}

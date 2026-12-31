@@ -17,12 +17,6 @@ data class SimInfo(
 /** The gateway's binding for a SIM key, from `hello_ack`. */
 data class AckSim(val key: String, val simId: String, val epoch: Long, val slot: Int)
 
-/** The WhatsApp line as the phone describes it in `hello`; absent when WhatsApp is switched off. */
-data class WhatsAppHello(val sendingEnabled: Boolean)
-
-/** Optional WhatsApp fields of an uploaded message. */
-data class WhatsAppFields(val chatTitle: String?, val senderName: String?)
-
 class ProtocolException(message: String) : Exception(message)
 
 sealed interface Inbound {
@@ -33,8 +27,6 @@ sealed interface Inbound {
         val windowStartMs: Long?,
         val sims: List<AckSim>,
         val maxSendsPerHour: Int?,
-        /** The WhatsApp line binding; null when the hello had no `whatsapp` or the gateway predates it. */
-        val whatsapp: AckSim? = null,
     ) : Inbound
 
     data class Ack(val streamId: String, val ack: Long) : Inbound
@@ -62,11 +54,9 @@ sealed interface Inbound {
 data class ReportPart(val index: Int, val state: String, val resultCode: Int?, val atMs: Long)
 
 const val CHANNEL_SMS = "sms"
-const val CHANNEL_WHATSAPP = "whatsapp"
 
 object FrameCodec {
     const val MAX_FRAME_BYTES = 256 * 1024
-    const val MAX_NAME_CODE_POINTS = 128
     const val MAX_BODY_CODE_POINTS = 4096
     const val MAX_ADDRESS_BYTES = 256
     const val MAX_REASON_CHARS = 200
@@ -91,7 +81,6 @@ object FrameCodec {
                     sims = parseAckSims(json.optJSONArray("sims")),
                     maxSendsPerHour = json.optJSONObject("limits")?.optInt("max_sends_per_hour")
                         ?.takeIf { it > 0 },
-                    whatsapp = json.optJSONObject("whatsapp")?.let { parseAckSim(it) },
                 )
                 "ack" -> Inbound.Ack(json.getString("stream_id"), json.getLong("ack"))
                 "command" -> Inbound.Command(
@@ -146,7 +135,6 @@ object FrameCodec {
         backfillPending: Boolean,
         sims: List<SimInfo>,
         knownCommands: List<String>,
-        whatsapp: WhatsAppHello? = null,
     ): String {
         val simArray = JSONArray()
         sims.forEach { sim ->
@@ -170,14 +158,8 @@ object FrameCodec {
             .put("backfill_pending", backfillPending)
             .put("sims", simArray)
             .put("known_commands", JSONArray(knownCommands))
-        if (whatsapp != null) {
-            json.put("whatsapp", JSONObject().put("key", WHATSAPP_KEY).put("sending_enabled", whatsapp.sendingEnabled))
-        }
         return json.toString()
     }
-
-    /** The fixed line key of WhatsApp in `hello`, `hello_ack` and `command.sim_key`. */
-    const val WHATSAPP_KEY = "whatsapp"
 
     const val MAX_MESSAGE_KEY_LENGTH = 64
 
@@ -199,7 +181,6 @@ object FrameCodec {
         occurredAtMs: Long,
         read: Boolean,
         body: String,
-        whatsapp: WhatsAppFields? = null,
     ): String? {
         if (!isValidMessageKey(messageKey)) return null
         return buildString {
@@ -210,11 +191,6 @@ object FrameCodec {
             append(",\"occurred_at\":").append(JSONObject.quote(iso(occurredAtMs)))
             append(",\"read\":").append(read)
             append(",\"body\":").append(JSONObject.quote(body))
-            if (whatsapp != null) {
-                append(",\"channel\":").append(JSONObject.quote(CHANNEL_WHATSAPP))
-                whatsapp.chatTitle?.let(::sanitizeName)?.let { append(",\"chat_title\":").append(JSONObject.quote(it)) }
-                whatsapp.senderName?.let(::sanitizeName)?.let { append(",\"sender_name\":").append(JSONObject.quote(it)) }
-            }
             append('}')
         }
     }
@@ -278,14 +254,6 @@ object FrameCodec {
         val codePoints = cleaned.codePointCount(0, cleaned.length)
         if (codePoints <= MAX_BODY_CODE_POINTS) return cleaned
         return cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_BODY_CODE_POINTS))
-    }
-
-    /** Display names: lone surrogates replaced, trimmed, at most [MAX_NAME_CODE_POINTS]; null when blank. */
-    fun sanitizeName(name: String): String? {
-        val cleaned = replaceLoneSurrogates(name).trim()
-        if (cleaned.isEmpty()) return null
-        if (cleaned.codePointCount(0, cleaned.length) <= MAX_NAME_CODE_POINTS) return cleaned
-        return cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_NAME_CODE_POINTS))
     }
 
     fun replaceLoneSurrogates(value: String): String {

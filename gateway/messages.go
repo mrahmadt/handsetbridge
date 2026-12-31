@@ -21,6 +21,10 @@ const (
 	maxMessageResponseSize = 256 << 10
 )
 
+// channelSMS is the only channel this build stores or serves. The column
+// exists since schema v10; rows of other channels are ignored.
+const channelSMS = "sms"
+
 type MessageView struct {
 	MessageID       string    `json:"message_id"`
 	DeviceID        string    `json:"device_id"`
@@ -32,8 +36,6 @@ type MessageView struct {
 	Read            bool      `json:"read"`
 	Source          string    `json:"source"`
 	Channel         string    `json:"channel"`
-	ChatTitle       *string   `json:"chat_title,omitempty"`
-	SenderName      *string   `json:"sender_name,omitempty"`
 	BodyAccess      string    `json:"body_access"`
 	Body            *string   `json:"body,omitempty"`
 }
@@ -58,7 +60,7 @@ type MessageSearchFilter struct {
 	SIMID     *string
 	Address   string
 	Direction string
-	// Channel narrows to "sms" or "whatsapp"; omitted from the cursor hash when empty.
+	// Channel may only be "sms"; omitted from the cursor hash when empty.
 	Channel string `json:",omitempty"`
 	After   *time.Time
 	Before  *time.Time
@@ -144,7 +146,7 @@ func (v *Vault) SearchMessages(
 		!utf8.ValidString(filter.Query) || strings.ContainsRune(filter.Query, '\x00') ||
 		len(filter.DeviceID) > 128 || len(filter.Address) > 256 ||
 		filter.Direction != "" && filter.Direction != "incoming" && filter.Direction != "outgoing" ||
-		filter.Channel != "" && filter.Channel != channelSMS && !(experimentalWhatsApp && filter.Channel == channelWhatsApp) ||
+		filter.Channel != "" && filter.Channel != channelSMS ||
 		filter.SIMID != nil && len(*filter.SIMID) > 128 {
 		return MessagePage{}, codedError(errInvalidArgument, "invalid search filter")
 	}
@@ -327,7 +329,7 @@ func (v *Vault) queryReadMessages(
 	limit int,
 ) ([]MessageView, error) {
 	query := `SELECT message_id, device_id, sim_id, conversation_id, address_original,
-		direction, occurred_at, read, source, channel, chat_title, sender_name, body
+		direction, occurred_at, read, source, channel, body
 		FROM vault.messages m WHERE user_id=? AND conversation_id=? AND occurred_at<=?`
 	args := []any{userID, filter.ConversationID, cursor.HighWater}
 	query, args = scope.constrainMessages(query, args)
@@ -352,7 +354,7 @@ func (v *Vault) querySearchMessages(
 	limit int,
 ) ([]MessageView, error) {
 	query := `SELECT m.message_id, m.device_id, m.sim_id, m.conversation_id, m.address_original,
-		m.direction, m.occurred_at, m.read, m.source, m.channel, m.chat_title, m.sender_name, m.body
+		m.direction, m.occurred_at, m.read, m.source, m.channel, m.body
 		FROM vault.message_fts f
 		JOIN vault.messages m ON m.user_id=f.user_id AND m.device_id=f.device_id AND m.message_id=f.message_id
 		WHERE f.body MATCH ? AND m.user_id=? AND m.occurred_at<=?`
@@ -418,17 +420,16 @@ func (v *Vault) scanMessageViews(
 	items := make([]MessageView, 0)
 	for rows.Next() {
 		var item MessageView
-		var simID, chatTitle, senderName sql.NullString
+		var simID sql.NullString
 		var occurredAt, body string
 		if err := rows.Scan(&item.MessageID, &item.DeviceID, &simID, &item.ConversationID,
 			&item.AddressOriginal, &item.Direction, &occurredAt, &item.Read, &item.Source,
-			&item.Channel, &chatTitle, &senderName, &body); err != nil {
+			&item.Channel, &body); err != nil {
 			return nil, err
 		}
 		if simID.Valid {
 			item.SIMID = &simID.String
 		}
-		item.ChatTitle, item.SenderName = optionalText(chatTitle), optionalText(senderName)
 		at, err := time.Parse(time.RFC3339Nano, occurredAt)
 		if err != nil {
 			return nil, errors.New("stored message timestamp is invalid")
@@ -483,12 +484,6 @@ func (v *Vault) freshnessForSearch(ctx context.Context, userID string, scope acc
 // scanDevicesWithSIMs drains rows before attaching inventories because the
 // vault shares one SQLite connection.
 func (scope accessScope) scanDevicesWithSIMs(ctx context.Context, queryer simQueryer, userID string, rows *sql.Rows) ([]Device, error) {
-	return scope.scanDevicesWithLines(ctx, queryer, userID, rows, false)
-}
-
-// scanDevicesWithLines is scanDevicesWithSIMs for the operator, who also sees
-// WhatsApp lines that no access target names.
-func (scope accessScope) scanDevicesWithLines(ctx context.Context, queryer simQueryer, userID string, rows *sql.Rows, operator bool) ([]Device, error) {
 	devices, err := scanDevices(rows)
 	if err != nil {
 		return nil, err
@@ -500,9 +495,6 @@ func (scope accessScope) scanDevicesWithLines(ctx context.Context, queryer simQu
 	for i := range devices {
 		d := &devices[i]
 		d.SIMs = slices.DeleteFunc(d.SIMs, func(sim DeviceSIM) bool { return !scope.allows(d.DeviceID, sim.SIMID) })
-		if d.WhatsApp != nil && !operator && !scope.allows(d.DeviceID, d.WhatsApp.SIMID) {
-			d.WhatsApp = nil
-		}
 	}
 	return devices, markRevoked(ctx, queryer, userID, devices)
 }
@@ -536,7 +528,6 @@ func markRevoked(ctx context.Context, queryer simQueryer, userID string, devices
 			devices[i].SyncState = "revoked"
 			devices[i].SendingEnabled = false
 			devices[i].SIMs = make([]DeviceSIM, 0)
-			devices[i].WhatsApp = nil
 		}
 	}
 	return nil

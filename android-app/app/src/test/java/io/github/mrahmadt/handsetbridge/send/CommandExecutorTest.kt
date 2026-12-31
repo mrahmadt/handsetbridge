@@ -144,6 +144,34 @@ class CommandExecutorTest {
     }
 
     @Test
+    fun aCommandOnAnotherChannelFailsWithoutTouchingTheRadio() = suspendTest {
+        val phone = ready()
+        val expires = phone.clock.wall + 10 * MINUTE
+
+        // The first is what a gateway built from the WhatsApp branch sends; the second names a real SIM.
+        phone.receive(Wire.command("own-line", expires, simKey = "whatsapp", channel = "whatsapp"))
+        phone.receive(Wire.command("sms-line", expires, simKey = "key-a", channel = "whatsapp"))
+
+        for (id in listOf("own-line", "sms-line")) {
+            val report = phone.reportsFor(id).single()
+            assertEquals(id, "failed", report.state())
+            assertEquals(id, "sim_unavailable", report.getString("reason"))
+            assertFalse(id, report.notAttempted())
+        }
+        assertTrue(phone.sender.calls.isEmpty())
+        phone.receive(phone.command("sms"))
+        assertEquals(listOf("sms"), phone.sender.calls.map { it.commandId })
+
+        // A restart forgets the channel; the stored command still has no line to send on.
+        val crashed = ready()
+        crashed.receiveButCrashBeforeAnything(Wire.command("cmd-1", crashed.clock.wall + 10 * MINUTE, channel = "whatsapp"))
+        val after = crashed.restart("process-b")
+        after.connect()
+        assertEquals("sim_unavailable", after.reportsFor().single().getString("reason"))
+        assertTrue(after.sender.calls.isEmpty())
+    }
+
+    @Test
     fun theHourlyBudgetIsRollingAndCountsOnlyAttempts() = suspendTest {
         val phone = ready { policy.limit = 2 }
 

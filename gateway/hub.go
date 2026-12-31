@@ -133,9 +133,8 @@ func (h *phoneHub) unregister(c *phoneConn) {
 }
 
 // dispatch hands a freshly created queued command to the device's live
-// connection, if it has one that is ready and allowed to send on the
-// command's channel.
-func (h *phoneHub) dispatch(ctx context.Context, userID, deviceID, commandID, channel string) {
+// connection, if it has one that is ready and allowed to send.
+func (h *phoneHub) dispatch(ctx context.Context, userID, deviceID, commandID string) {
 	if h == nil {
 		return
 	}
@@ -146,7 +145,7 @@ func (h *phoneHub) dispatch(ctx context.Context, userID, deviceID, commandID, ch
 	slot.dispatchMu.Lock()
 	defer slot.dispatchMu.Unlock()
 	c := h.current(slot)
-	if c == nil || !c.ready || !c.canSend(channel == channelWhatsApp) {
+	if c == nil || !c.ready || !c.sendingEnabled {
 		return
 	}
 	c.dispatchQueued(ctx, commandID)
@@ -238,9 +237,8 @@ type phoneConn struct {
 	exit atomic.Pointer[closeSpec]
 
 	// Guarded by slot.dispatchMu.
-	ready                  bool
-	sendingEnabled         bool
-	whatsAppSendingEnabled bool
+	ready          bool
+	sendingEnabled bool
 
 	// Touched only by the connection's own goroutine.
 	streamID string
@@ -409,19 +407,17 @@ func (c *phoneConn) handshake(frames <-chan inbound) bool {
 		return false
 	}
 	c.streamID, c.ackSeq, c.sendingEnabled = hello.StreamID, result.Ack, hello.SendingEnabled
-	c.whatsAppSendingEnabled = hello.whatsAppSendingEnabled()
 	c.hub.register(c)
 	c.noteSeen()
 	err = c.write(helloAckFrame{
 		Version: 1, Type: "hello_ack", StreamID: hello.StreamID, Ack: result.Ack,
 		ServerTime: time.Now().UTC(), WindowStart: result.WindowStart, SIMs: result.SIMs,
-		WhatsApp: result.WhatsApp, Limits: helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
+		Limits: helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
 	})
 	if err != nil {
 		return false
 	}
-	c.log.Info("phone connected", "device_id", c.principal.DeviceID, "sending_enabled", hello.SendingEnabled,
-		"whatsapp", hello.WhatsApp != nil, "whatsapp_sending_enabled", c.whatsAppSendingEnabled)
+	c.log.Info("phone connected", "device_id", c.principal.DeviceID, "sending_enabled", hello.SendingEnabled)
 	if !c.dispatchBacklog() {
 		return false
 	}
@@ -437,12 +433,12 @@ func (c *phoneConn) dispatchBacklog() bool {
 		return c.failure(err)
 	}
 	for _, id := range backlog.Unconfirmed {
-		if c.canSend(backlog.WhatsApp[id]) && !c.dispatchCommand(id, true) {
+		if c.sendingEnabled && !c.dispatchCommand(id, true) {
 			return false
 		}
 	}
 	for _, id := range backlog.Queued {
-		if c.canSend(backlog.WhatsApp[id]) && !c.dispatchCommand(id, false) {
+		if c.sendingEnabled && !c.dispatchCommand(id, false) {
 			return false
 		}
 	}
@@ -452,15 +448,6 @@ func (c *phoneConn) dispatchBacklog() bool {
 		}
 	}
 	return true
-}
-
-// canSend reports whether the phone said it accepts commands on a channel.
-// The caller holds slot.dispatchMu.
-func (c *phoneConn) canSend(whatsApp bool) bool {
-	if whatsApp {
-		return c.whatsAppSendingEnabled
-	}
-	return c.sendingEnabled
 }
 
 func (c *phoneConn) dispatchQueued(ctx context.Context, commandID string) {
@@ -498,14 +485,13 @@ func (c *phoneConn) dispatchCommandWith(ctx context.Context, commandID string, r
 		Version: 1, Type: "command", CommandID: delivery.CommandID, DeliveryToken: delivery.Token,
 		SIMID: delivery.SIMID, SIMKey: delivery.SIMKey, SIMEpoch: delivery.SIMEpoch,
 		Recipient: delivery.Recipient, Text: delivery.Text, ExpiresAt: delivery.ExpiresAt,
-		Channel: wireChannel(delivery.Channel),
 	}) != nil {
 		// The claim is committed; the command stays dispatched and is
 		// redelivered after the next hello only if the phone never confirms it.
 		return false
 	}
 	c.log.Info("command dispatched", "device_id", c.principal.DeviceID, "command_id", commandID,
-		"channel", delivery.Channel, "redelivery", redelivery)
+		"redelivery", redelivery)
 	if delivery.CancelRequested {
 		return c.write(cancelFrame{Version: 1, Type: "command.cancel", CommandID: commandID}) == nil
 	}

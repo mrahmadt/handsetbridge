@@ -32,11 +32,6 @@ type Message struct {
 	Read            bool      `json:"read"`
 	Body            string    `json:"body"`
 	Source          string    `json:"source"`
-	// Channel is "sms" (the default when empty) or "whatsapp". ChatTitle and
-	// SenderName are WhatsApp's chat name and, in groups, the author's name.
-	Channel    string `json:"channel,omitempty"`
-	ChatTitle  string `json:"chat_title,omitempty"`
-	SenderName string `json:"sender_name,omitempty"`
 }
 
 const vaultSchemaVersion = 10
@@ -940,16 +935,16 @@ const deviceNotRevoked = `(d.sync_state='restore-required' OR NOT EXISTS (SELECT
 
 // ListDevices returns the devices MCP clients may see and use.
 func (v *Vault) ListDevices(ctx context.Context, userID string) ([]Device, error) {
-	return v.listDevices(ctx, userID, deviceNotRevoked, false)
+	return v.listDevices(ctx, userID, deviceNotRevoked)
 }
 
 // ListAllDevices is the operator view: revoked devices stay listed, marked
-// revoked, and WhatsApp lines are shown so they can be granted to apps.
+// revoked.
 func (v *Vault) ListAllDevices(ctx context.Context, userID string) ([]Device, error) {
-	return v.listDevices(ctx, userID, "1", true)
+	return v.listDevices(ctx, userID, "1")
 }
 
-func (v *Vault) listDevices(ctx context.Context, userID, filter string, operator bool) ([]Device, error) {
+func (v *Vault) listDevices(ctx context.Context, userID, filter string) ([]Device, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	key, err := currentKey(ctx, v.conn, userID, "", "metadata")
@@ -962,7 +957,7 @@ func (v *Vault) listDevices(ctx context.Context, userID, filter string, operator
 	if err != nil {
 		return nil, err
 	}
-	return accessScope(key.Scope).scanDevicesWithLines(ctx, v.conn, userID, rows, operator)
+	return accessScope(key.Scope).scanDevicesWithSIMs(ctx, v.conn, userID, rows)
 }
 
 func (v *Vault) UpsertMessages(ctx context.Context, userID, deviceID string, messages []Message) error {
@@ -974,9 +969,7 @@ func (v *Vault) UpsertMessages(ctx context.Context, userID, deviceID string, mes
 			message.Direction != "incoming" && message.Direction != "outgoing" ||
 			message.OccurredAt.IsZero() ||
 			message.Source != "provider" && message.Source != "broadcast-provisional" ||
-			len(message.Body) > 1<<20 || validateMessageChannel(DevicePrincipal{UserID: userID, DeviceID: deviceID},
-			PhoneMessage{SIMID: message.SIMID, Channel: message.Channel, ChatTitle: message.ChatTitle,
-				SenderName: message.SenderName}) != nil {
+			len(message.Body) > 1<<20 || isReservedLine(message.SIMID) {
 			return errors.New("invalid synced message")
 		}
 	}
@@ -1000,16 +993,12 @@ func upsertMessageTx(ctx context.Context, tx *sql.Tx, userID, deviceID string, m
 	if message.SIMID != "" {
 		simID = message.SIMID
 	}
-	channel := message.Channel
-	if channel == "" {
-		channel = channelSMS
-	}
 	// An unchanged message (a rewound or repeated upload) touches nothing, so it
 	// neither rewrites the full-text row nor bumps the device's messages revision.
 	result, err := tx.ExecContext(ctx, `INSERT INTO vault.messages
 		(user_id, device_id, message_id, sim_id, conversation_id, address_original,
 		direction, occurred_at, read, body, source, channel, chat_title, sender_name)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sms', NULL, NULL)
 		ON CONFLICT(user_id, device_id, message_id) DO UPDATE SET
 		sim_id=excluded.sim_id, conversation_id=excluded.conversation_id,
 		address_original=excluded.address_original, direction=excluded.direction,
@@ -1024,8 +1013,7 @@ func upsertMessageTx(ctx context.Context, tx *sql.Tx, userID, deviceID string, m
 		OR sender_name IS NOT excluded.sender_name`,
 		userID, deviceID, message.MessageID, simID, message.ConversationID,
 		message.AddressOriginal, message.Direction, formatStoredTime(message.OccurredAt),
-		message.Read, message.Body, message.Source, channel, nullIfEmpty(message.ChatTitle),
-		nullIfEmpty(message.SenderName))
+		message.Read, message.Body, message.Source)
 	if err != nil {
 		return err
 	}

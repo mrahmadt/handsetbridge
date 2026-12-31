@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.PairingCredentials
 import io.github.mrahmadt.handsetbridge.PairingException
 import io.github.mrahmadt.handsetbridge.PairingLink
@@ -57,9 +56,6 @@ data class Grants(
     val readPhoneState: Boolean = false,
     val notifications: Boolean = true,
     val batteryExempt: Boolean = false,
-    val whatsAppInstalled: Boolean = false,
-    val notificationAccess: Boolean = false,
-    val whatsAppAccessibility: Boolean = false,
     val localNetwork: Boolean = true,
 )
 
@@ -213,18 +209,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         graph.settings.setHourlyLimit(value)
     }
 
-    fun setWhatsAppEnabled(value: Boolean) {
-        graph.settings.setWhatsAppEnabled(value)
-    }
-
-    fun setAllowWhatsAppSending(value: Boolean) {
-        graph.settings.setAllowWhatsAppSending(value)
-    }
-
-    fun setWhatsAppHourlyLimit(value: Int) {
-        graph.settings.setWhatsAppHourlyLimit(value)
-    }
-
     fun setPaused(paused: Boolean) {
         graph.settings.setPaused(paused)
         if (paused) {
@@ -265,9 +249,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             readPhoneState = permissions.canReadPhoneState(),
             notifications = permissions.canPostNotifications(),
             batteryExempt = permissions.ignoresBatteryOptimizations(),
-            whatsAppInstalled = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.whatsAppInstalled(),
-            notificationAccess = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.hasNotificationAccess(),
-            whatsAppAccessibility = BuildConfig.EXPERIMENTAL_WHATSAPP && permissions.hasWhatsAppAccessibility(),
             localNetwork = localNetworkAllowed(),
         )
         val progress = graph.sync.progress()
