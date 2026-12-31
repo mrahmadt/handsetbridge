@@ -4,9 +4,9 @@ go 1.27.0
 
 require (
 	github.com/boombuler/barcode v1.2.0
-	github.com/coder/websocket v1.8.16
-	github.com/google/jsonschema-go v0.4.3
-	github.com/mattn/go-sqlite3 v1.14.53
+	github.com/coder/websocket v1.8.17
+	github.com/google/jsonschema-go v0.4.4
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pquerna/otp v1.5.0
 	golang.org/x/crypto v0.62.0
