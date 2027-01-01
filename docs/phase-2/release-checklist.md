@@ -1,12 +1,12 @@
 # Release checklist
 
-**1.0.0-rc.1 is an SMS-only candidate, not a stable release.** The signed APK
-and matching gateway image were built from `8f4215a`. The Android app code
-is unchanged from `702eb39`.
+**1.0.0-rc.2 is an SMS-only candidate, not a stable release.** Its signed APK
+and matching gateway were built from `916b481`. Since rc.1 it changes only the
+build toolchain and dependencies, and its source no longer holds the
+debug-only WhatsApp experiment (see [1.0.0-rc.2](#100-rc2)). The tables
+below record the rc.1 checks unless marked otherwise.
 The owner-signed download still needs a successful pairing and send over
-publicly trusted HTTPS. The rc.1 source also holds a debug-only WhatsApp
-experiment that its release builds exclude; `main` removed it after rc.1
-(see [Since rc.1](#since-rc1)).
+publicly trusted HTTPS.
 
 ## Verified automatically
 
@@ -134,6 +134,26 @@ SMS to the owner's own number, driven through real MCP calls and the real UI.
 Both emulator runs used a private CA and a simulated modem. The physical phone
 and signed-APK checks were not repeated. No new signed APK was built from
 `main`; the rc.1 download is unchanged.
+
+## 1.0.0-rc.2
+
+Built from `916b481` on 2027-01-01 after merging the Dependabot updates
+([#1](https://github.com/mrahmadt/handsetbridge/pull/1),
+[#2](https://github.com/mrahmadt/handsetbridge/pull/2),
+[#3](https://github.com/mrahmadt/handsetbridge/pull/3)).
+
+| Check | Result |
+|---|---|
+| Toolchain update | Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0 Compose compiler. The wrapper JAR and distribution SHA-256 matched services.gradle.org. AGP 9.5 enforces Compose UI 1.13.1's requirement of `compileSdk` 37.1, which was added; `targetSdk` stays 37. |
+| Gateway | `go test -race` and `go vet` passed with websocket 1.8.17, jsonschema-go 0.4.4 and go-sqlite3 1.14.55. The `1.0.0-rc.2` runtime image passed the local HTTPS and authenticated API check. `shellcheck` and the Python syntax check passed. |
+| Android: JVM and lint | 156 debug and 156 release tests passed, with 12 lint warnings per variant and no errors. |
+| Android 17 emulator (`google_apis_playstore`) | Debug build of the updated source, before the version bump: 11 of 11 functional checks. |
+| Signed APK | SHA-256 `5d2e4650ee896e81a9bee95decbbc6f3107c733faf8d9694ae03443141f8706d`, `versionCode` 4. One v3 signer matching the [recorded fingerprint](../../README.md#verify-the-download). `scripts/release/verify-apk.sh` passed on the original and on the file downloaded from the release, which was byte-identical. |
+| Signed APK: untrusted TLS | Android 16 and 17 emulators: installed hash matched, the private test CA was rejected and no phone registered. |
+| Signed APK: update from rc.1 | Android 17 emulator: the rc.1 download installed and started; rc.2 installed over it in place (same first-install time, `versionCode` 3 to 4) and started without a crash. |
+
+Not repeated for rc.2: the physical phone, installation through Files, QR
+scanning and the debug emulator matrix on Android 12–16.
 
 ## Gateway TLS under emulation
 

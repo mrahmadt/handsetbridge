@@ -180,7 +180,9 @@ identify the signer. Android requires the same signing identity for updates.
 The **signed 1.0.0-rc.1 APK** installed through Files on Android 16 and 17
 emulators. Both scanned a test QR code and filled in the pairing details.
 In separate checks, both rejected an untrusted gateway without registering.
-Pairing and sending over publicly trusted HTTPS still need testing with this APK.
+The **signed 1.0.0-rc.2 APK** updated an rc.1 installation in place on an
+Android 17 emulator and rejected an untrusted gateway on Android 16 and 17.
+Pairing and sending over publicly trusted HTTPS still need testing with a signed APK.
 
 The following results are from **debug builds**:
 
