@@ -8,7 +8,7 @@ is the production app project; `prototype/android` remains the Phase 1
 feasibility probe.
 
 Package `io.github.mrahmadt.handsetbridge`, Kotlin 2.2, Jetpack Compose
-Material 3, `minSdk` 31, `compileSdk`/`targetSdk` 37.
+Material 3, `minSdk` 31, `compileSdk` 37.1, `targetSdk` 37.
 
 ## What the app does
 

@@ -35,7 +35,11 @@ val devCaCert = file("src/devCa/res/raw/handsetbridge_dev_ca.crt")
 
 android {
     namespace = "io.github.mrahmadt.handsetbridge"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.mrahmadt.handsetbridge"
@@ -70,7 +74,7 @@ android {
         getByName("debug") {
             if (devCaCert.isFile) {
                 manifest.srcFile("src/devCa/AndroidManifest.xml")
-                res.srcDir("src/devCa/res")
+                res.directories.add("src/devCa/res")
             }
         }
     }
@@ -114,7 +118,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")

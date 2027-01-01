@@ -24,7 +24,7 @@ and [wire protocol](protocol.md).
 | An HTTPS address the phone can reach | Use a public hostname with `--domain`, or follow the [private Wi-Fi instructions](#trying-it-without-a-domain-debug-build). You can set up the portal without a domain. |
 | An Android 12+ phone with a SIM | It keeps its normal SMS app as the default. It must stay powered and online to send or sync. |
 | For the portal | A browser and an authenticator app that generates time-based one-time passwords (TOTP). Enable automatic time on the server and authenticator device. |
-| To install the Android app | The signed APK from [GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases), which needs a gateway with a publicly trusted certificate. For a private Wi-Fi trial, build a debug APK instead: JDK 17, Android SDK Platform 37 and Platform-Tools (`adb`). |
+| To install the Android app | The signed APK from [GitHub Releases](https://github.com/mrahmadt/handsetbridge/releases), which needs a gateway with a publicly trusted certificate. For a private Wi-Fi trial, build a debug APK instead: JDK 17, Android SDK Platform 37.1 and Platform-Tools (`adb`). |
 
 The phone connects **out** to the gateway (WebSocket over TLS). You never open a
 port on the phone. Only the app/phone HTTPS listener should be reachable

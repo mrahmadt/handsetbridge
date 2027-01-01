@@ -26,7 +26,7 @@ reports, and reconnecting after a reboot or a network change.
 | Component | Requirements | Fast check |
 |---|---|---|
 | Gateway (`gateway/`) | Docker (the build needs SQLCipher; plain `go test` on the host is not supported) | `docker build --target test gateway` |
-| Android app (`android-app/`) | JDK 17, Android SDK with platform 37 | `cd android-app && ./gradlew testDebugUnitTest lintDebug assembleDebug` |
+| Android app (`android-app/`) | JDK 17, Android SDK with platform 37.1 | `cd android-app && ./gradlew testDebugUnitTest lintDebug assembleDebug` |
 | Emulator end-to-end | Docker, JDK 17, Android SDK emulator and a system image | `scripts/e2e/emulator_e2e.py --image 'system-images;android-34;default;arm64-v8a'` |
 
 Build the gateway image used by the end-to-end harness with
