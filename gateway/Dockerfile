@@ -1,4 +1,4 @@
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS check
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS check
 WORKDIR /native
 RUN apt-get update -qq && apt-get install -y --no-install-recommends tcl-dev libssl-dev >/dev/null
 ADD --checksum=sha256:caa05dc47d87800af28ae83c7185d4adbcb9406ec3f66b8e4c9110b6687a11ca https://codeload.github.com/sqlcipher/sqlcipher/tar.gz/367f8d64f4252a7c1dd478a56ebe4b31c66b1867 /native/src.tar.gz
@@ -13,7 +13,7 @@ RUN tar xzf src.tar.gz --strip-components=1 && ./configure --with-tempstore=alwa
        sqlite3.c -o /opt/vault/lib/libsqlite3.so -lcrypto -lm -ldl -lpthread \
     && cp sqlite3.h /opt/vault/include/
 
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS test
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS test
 WORKDIR /src
 COPY --from=check /opt/vault /opt/vault
 COPY go.mod go.sum ./
