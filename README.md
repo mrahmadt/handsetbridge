@@ -15,7 +15,7 @@ apps use a plain [HTTPS JSON API](docs/phase-2/api.md), and signed
 [webhooks](docs/phase-2/webhooks.md) push new messages and send-status changes
 to your services. Texts go out from your own number at your normal plan rates.
 
-> **Status: [1.0.0-rc.1](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1)
+> **Status: [1.0.0-rc.2](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.2)
 > is an SMS-only pre-release.** Debug builds have run on one physical phone
 > and Android 12–17 emulators. The signed APK installs on Android 16 and 17
 > emulators, but pairing and sending with it through a publicly trusted HTTPS
@@ -86,7 +86,7 @@ release app accepts only publicly trusted HTTPS certificates), and an
 1. **Install the gateway** on the server:
 
    ```sh
-   git clone --branch v1.0.0-rc.1 https://github.com/mrahmadt/handsetbridge.git
+   git clone --branch v1.0.0-rc.2 https://github.com/mrahmadt/handsetbridge.git
    cd handsetbridge
    ./setup.sh --domain sms.example.com
    ```
@@ -105,8 +105,8 @@ release app accepts only publicly trusted HTTPS certificates), and an
    [scan the MFA code](docs/phase-2/deployment.md#create-the-admin-account-and-enable-mfa)
    with your authenticator app.
 
-3. **Install the Android app.** Download `HandsetBridge-1.0.0-rc.1.apk` from
-   the [release page](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1) and
+3. **Install the Android app.** Download `HandsetBridge-1.0.0-rc.2.apk` from
+   the [release page](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.2) and
    [verify it](#verify-the-download). Open it on the phone and allow your
    browser or file manager to install unknown apps. If Google Play Protect
    shows **App scan recommended**, choose **Scan app**.

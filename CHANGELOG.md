@@ -7,6 +7,18 @@ and the gateway image share one version number.
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2027-01-01
+
+### Changed
+
+- The Android app builds with Gradle 9.9.4, Android Gradle Plugin 9.5.3 and
+  the Kotlin 2.5.0 Compose compiler, and bundles Kotlin standard library
+  2.5.0. It compiles against Android SDK 37.1, which Compose UI 1.13.1
+  requires; `minSdk` 31 and `targetSdk` 37 are unchanged. Building from
+  source needs Android SDK Platform 37.1.
+- The gateway uses a refreshed Go 1.27.5 base image, `coder/websocket`
+  1.8.17, `google/jsonschema-go` 0.4.4 and `mattn/go-sqlite3` 1.14.55.
+
 ### Removed
 
 - The debug-only WhatsApp experiment. The app no longer contains its
@@ -84,5 +96,6 @@ before 1.0.0.
   disposable Android 12–17 AVDs. It can also install an unmodified signed
   APK and compare its installed SHA-256 with the input file.
 
-[Unreleased]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1

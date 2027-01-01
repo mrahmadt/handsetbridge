@@ -4,7 +4,7 @@ HandsetBridge's own code is licensed under the [Apache License 2.0](LICENSE).
 The distributed binaries also contain the third-party components below, each
 under its own license. Licenses are taken from the upstream Maven POMs, the Go
 module sources and the SQLCipher source tree; this list was generated for
-version 1.0.0-rc.1 and is regenerated for each release.
+version 1.0.0-rc.2 and is regenerated for each release.
 
 ## Gateway container image
 
@@ -17,12 +17,12 @@ the build (`gateway/Dockerfile`).
 | Go standard library and runtime | 1.27.5 | BSD-3-Clause |
 | SQLCipher Community Edition | commit 367f8d6 (4.x) | BSD-3-Clause style (Zetetic LLC) |
 | SQLite (inside SQLCipher) | bundled | Public domain |
-| github.com/mattn/go-sqlite3 | 1.14.53 | MIT |
+| github.com/mattn/go-sqlite3 | 1.14.55 | MIT |
 | github.com/modelcontextprotocol/go-sdk | 1.9.1 | Apache-2.0 and MIT (upstream transition terms) |
-| github.com/coder/websocket | 1.8.16 | ISC |
+| github.com/coder/websocket | 1.8.17 | ISC |
 | github.com/pquerna/otp | 1.5.0 | Apache-2.0 |
 | github.com/boombuler/barcode | 1.2.0 | MIT |
-| github.com/google/jsonschema-go | 0.4.3 | MIT |
+| github.com/google/jsonschema-go | 0.4.4 | MIT |
 | github.com/segmentio/asm, github.com/segmentio/encoding | 1.1.3, 0.5.4 | MIT |
 | github.com/yosida95/uritemplate/v3 | 3.0.2 | BSD-3-Clause |
 | golang.org/x/crypto, oauth2, sync, sys, time | see `gateway/go.mod` | BSD-3-Clause (plus Google patent grant) |
@@ -122,6 +122,6 @@ The full text of the Apache License 2.0 is in [LICENSE](LICENSE).
 - `jakarta.inject`: jakarta.inject-api 2.0.1
 - `javax.inject`: javax.inject 1
 - `org.jetbrains`: annotations 23.0.0
-- `org.jetbrains.kotlin`: kotlin-stdlib 2.2.21
+- `org.jetbrains.kotlin`: kotlin-stdlib 2.5.0
 - `org.jetbrains.kotlinx`: atomicfu 0.28.0, atomicfu-jvm 0.28.0, kotlinx-coroutines-android 1.11.0, kotlinx-coroutines-core 1.11.0, kotlinx-coroutines-core-jvm 1.11.0, kotlinx-serialization-core 1.7.3, kotlinx-serialization-core-jvm 1.7.3
 - `org.jspecify`: jspecify 1.0.0
