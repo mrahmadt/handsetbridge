@@ -56,7 +56,7 @@ export HB_RELEASE_CERT_SHA256='OWNER_CERTIFICATE_FINGERPRINT'
 ## Local checks
 
 Use Docker, OpenSSL, curl, jq, Python 3, JDK 17 and the Android SDK
-(platform 37 and build tools). Packaging also needs `shasum`. These checks
+(platform 37.1 and build tools). Packaging also needs `shasum`. These checks
 need no signing key or GitHub account. The gateway test target runs the SQLCipher race tests and
 `go vet`. Run the native image check on each architecture you claim to support.
 

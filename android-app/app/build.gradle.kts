@@ -35,7 +35,11 @@ val devCaCert = file("src/devCa/res/raw/handsetbridge_dev_ca.crt")
 
 android {
     namespace = "io.github.mrahmadt.handsetbridge"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.mrahmadt.handsetbridge"
@@ -70,7 +74,7 @@ android {
         getByName("debug") {
             if (devCaCert.isFile) {
                 manifest.srcFile("src/devCa/AndroidManifest.xml")
-                res.srcDir("src/devCa/res")
+                res.directories.add("src/devCa/res")
             }
         }
     }
