@@ -50,26 +50,7 @@ to your services. Texts go out from your own number at your normal plan rates.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph clients[Your agents and apps]
-    A[AI agent<br/>MCP client]
-    B[App or backend<br/>JSON API]
-    W[Webhook receiver]
-  end
-  subgraph server[Your server]
-    G[HandsetBridge Gateway<br/>encrypted SQLCipher store]
-    P[Owner portal<br/>password + TOTP, private]
-  end
-  subgraph phone[Your Android phone]
-    H[HandsetBridge app] --> S[(SMS + SIM)]
-  end
-  A -- "HTTPS /mcp + app key" --> G
-  B -- "HTTPS /api/v1 + app key" --> G
-  G -- "signed HTTPS POST" --> W
-  H -- "outbound WSS (TLS)" --> G
-  P --- G
-```
+![HandsetBridge components and SMS message flows](docs/how-it-works.png)
 
 The phone holds a device credential protected by the Android Keystore. It
 uploads SMS history and new messages, and runs send commands only while you
