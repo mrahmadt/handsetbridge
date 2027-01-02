@@ -607,8 +607,9 @@ search results when the owner has enabled it for that app in the portal.
   and marks pending sends `outcome-unknown`; phones must be paired again.
   Run `setup-admin` to enroll the owner again. See the gateway README.
 - **Upgrades:** take a backup with the old binary, then rebuild and restart
-  without running `init` again. Migrations through schema v11 are automatic;
-  MCP Apps UI remains off for existing apps. Existing v9 messages become SMS.
+  without running `init` again. Migrations through schema v13 are automatic;
+  MCP Apps UI remains off for existing apps, and none gets the `contacts` or
+  `contacts_write` grant until you add it. Existing v9 messages become SMS.
   Webhooks are off until you add one to an app. Restart paginated reads without old
   cursors. A gateway refuses a database newer than itself.
 - **Logs** carry device and command IDs only, never SMS content, recipients or
