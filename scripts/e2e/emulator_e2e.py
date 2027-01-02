@@ -139,6 +139,17 @@ class Device:
     def inject_sms(self, sender: str, text: str) -> None:
         self.adb("emu", "sms", "send", sender, text)
 
+    def add_contact(self, name: str, number: str) -> None:
+        """Adds a device-local contact, as the phone's Contacts app would."""
+        self.shell("content insert --uri content://com.android.contacts/raw_contacts --bind aggregation_mode:i:0")
+        listing = self.shell("content query --uri content://com.android.contacts/raw_contacts --projection _id "
+                             "--sort '_id DESC'")
+        raw_id = re.search(r"_id=(\d+)", listing).group(1)
+        data = f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{raw_id}"
+        self.shell(f"{data} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:{name}")
+        self.shell(f"{data} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:{number} "
+                   "--bind data2:i:2")
+
     def app_pid(self) -> str:
         return self.shell(f"pidof {PACKAGE}", check=False).strip()
 
@@ -189,7 +200,7 @@ class Gateway:
         (self.work / "secrets").mkdir(exist_ok=True)
         self.cli("init", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key")
         out = self.cli("create-api-key", "--db", "/data/gateway.db", "--key-file", "/secrets/db.key",
-                       "--client-name", "emulator-e2e", "--grants", "metadata,bodies,send", "--expires-in", "24h")
+                       "--client-name", "emulator-e2e", "--grants", "metadata,bodies,send,contacts", "--expires-in", "24h")
         self.api_key = re.search(r"API key \(shown once\): (\S+)", out).group(1)
 
     def pairing_link(self, origin: str | None) -> str:
@@ -246,6 +257,9 @@ class Gateway:
 
     def find(self, text: str, direction: str) -> list[dict]:
         return self.api("search_messages", {"query": text, "direction": direction})["items"]
+
+    def find_contacts(self, query: str) -> list[dict]:
+        return self.api("search_contacts", {"query": query})["items"]
 
     def status(self, command_id: str) -> dict:
         return self.api("get_send_status", {"command_id": command_id})
@@ -480,6 +494,26 @@ class Harness:
             raise Failure(f"expected exactly one outgoing SMS, found {count}")
         return "one command, one SMS"
 
+    def check_contacts_after_late_grant(self) -> str:
+        # Users pair first and allow contacts later, while the connection is already running.
+        # A contact added after that must reach the gateway without a reconnect or restart.
+        d = self.device
+        pid = d.app_pid()
+        before, after = self.nonce("ctbefore"), self.nonce("ctafter")
+        d.add_contact(before, "+15550100101")
+        d.shell(f"pm grant {PACKAGE} android.permission.READ_CONTACTS")
+        d.shell(f"am start -W -n {PACKAGE}/.MainActivity", check=False)
+        d.tap_text("Share contacts with your gateway", timeout=120)
+        d.tap_text("Share contacts", timeout=30, scroll=False)
+        wait_for("first contacts upload", lambda: self.gateway.find_contacts(before), 120)
+        d.add_contact(after, "+15550100102")
+        started = time.monotonic()
+        wait_for("contact added on the phone at gateway", lambda: self.gateway.find_contacts(after), 120)
+        elapsed = time.monotonic() - started
+        if d.app_pid() != pid:
+            raise Failure("the app restarted during the check")
+        return f"contact added after sharing was turned on synced in {elapsed:.0f}s, same process"
+
     def check_gateway_restart(self) -> str:
         self.gateway.restart()
         started = time.monotonic()
@@ -599,6 +633,7 @@ class Harness:
                 self.check("send SMS (single part)", self.check_send)
                 self.check("send SMS (multipart, 400 chars)", lambda: self.check_send(400))
                 self.check("idempotent retry sends once", self.check_idempotency)
+                self.check("contact sync after a late Contacts grant", self.check_contacts_after_late_grant)
                 self.check("gateway restart recovery", self.check_gateway_restart)
                 if not self.args.release_apk:
                     self.check("app process kill -9 recovery", self.check_process_kill)

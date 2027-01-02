@@ -132,8 +132,9 @@ POST /api/v1/get_contact
 * Pages contain `items`, `next_cursor` and `sync`: one entry per phone with
   `device_id`, `contact_count` and `synced_at`. An empty `sync` means no phone
   in scope has shared contacts. `limit` is 1 to 100 (default 25).
-* A contact has `contact_id` (stable while the phone's contact keeps its
-  identity), `device_id`, `display_name`, optional `given_name`, `family_name`,
+* A contact has `contact_id` (stable until Android links or unlinks that
+  contact with another, for example when an app's sync adds a linked copy;
+  then search again), `device_id`, `display_name`, optional `given_name`, `family_name`,
   `nickname`, `organization` and `job_title`, plus `numbers` (`number`,
   `label`) and `emails` (`address`, `label`). Contacts are per phone;
   the same person on two phones has two IDs.

@@ -121,7 +121,8 @@ Don't promote an RC to stable without the
 `scripts/e2e/emulator_e2e.py` builds a debug APK with a private test CA in a
 scratch directory. It runs one disposable AVD per call and covers
 pairing, history sync, inbound SMS, single and multipart sends with delivery
-reports, idempotency, a gateway restart, an app process kill, network loss
+reports, idempotency, contact sync after Contacts access is granted while
+connected, a gateway restart, an app process kill, network loss
 with a queued send, a reboot, and optionally the instrumented tests. Disconnect
 other devices and stop other emulators for `--instrumented`. The harness
 deletes its AVD, gateway and temporary credentials by default.
@@ -217,8 +218,8 @@ scripts/e2e/emulator_e2e.py --image "$image" --gateway-image "$GATEWAY_IMAGE" \
   --report "$downloads/paired-api36.json"
 ```
 
-Expect ten passing checks including history, single and multipart sends,
-idempotency, gateway restart, offline queue and reboot. Review the actual
+Expect eleven passing checks including history, single and multipart sends,
+idempotency, contact sync, gateway restart, offline queue and reboot. Review the actual
 `submitted` or `delivered` outcomes. Debug process termination and instrumentation
 don't run in release mode. Repeat both commands with
 `image='system-images;android-37.0;google_apis_playstore;arm64-v8a'`, new report

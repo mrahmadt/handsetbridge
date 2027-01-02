@@ -130,7 +130,10 @@ class BridgeGraph(private val context: Context) {
             launch {
                 settings.values.map { Triple(it.allowRemoteSending, it.shareContacts, it.allowContactEdits) }
                     .distinctUntilChanged().drop(1)
-                    .collect { supervisor.post(Tick.SETTINGS_CHANGED) }
+                    .collect { (_, shareContacts, _) ->
+                        if (shareContacts) ensureContactsObserver()
+                        supervisor.post(Tick.SETTINGS_CHANGED)
+                    }
             }
             launch {
                 smsSignal.receiveAsFlow().collect {
@@ -205,20 +208,7 @@ class BridgeGraph(private val context: Context) {
         context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
         smsObserver = observer
 
-        val debouncer = Debouncer(scope, CONTACTS_DEBOUNCE_MS) { supervisor.post(Tick.CONTACTS_CHANGED) }
-        val contacts = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if (settings.shareContacts()) debouncer.trigger()
-            }
-        }
-        try {
-            context.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contacts)
-            contactsObserver = contacts
-            contactsDebouncer = debouncer
-        } catch (_: SecurityException) {
-            contactsObserver = null
-            contactsDebouncer = null
-        }
+        ensureContactsObserver()
 
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -233,6 +223,31 @@ class BridgeGraph(private val context: Context) {
             networkCallback = null
         }
         simHandle = sims.observe { supervisor.post(Tick.SIMS_CHANGED) }
+    }
+
+    /**
+     * Starts watching contacts for changes, unless already watching or the engine is stopped.
+     * Registering needs the Contacts permission, which users usually grant after pairing, when
+     * the engine is already running, so this is retried when sharing is turned on and when the
+     * permission is granted.
+     */
+    @Synchronized
+    fun ensureContactsObserver() {
+        val supervisor = supervisor ?: return
+        if (contactsObserver != null) return
+        val debouncer = Debouncer(scope, CONTACTS_DEBOUNCE_MS) { supervisor.post(Tick.CONTACTS_CHANGED) }
+        val contacts = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (settings.shareContacts()) debouncer.trigger()
+            }
+        }
+        try {
+            context.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contacts)
+        } catch (_: SecurityException) {
+            return
+        }
+        contactsObserver = contacts
+        contactsDebouncer = debouncer
     }
 
     private fun unregisterObservers() {

@@ -299,6 +299,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             Manifest.permission.READ_SMS -> graph.signal(Tick.KICK)
             Manifest.permission.READ_PHONE_STATE -> graph.signal(Tick.SIMS_CHANGED)
             Manifest.permission.READ_CONTACTS -> {
+                graph.ensureContactsObserver()
                 graph.signal(Tick.KICK)
                 loadContactAccounts()
             }

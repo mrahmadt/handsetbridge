@@ -182,6 +182,7 @@ following on a fresh virtual phone:
 - history and live sync;
 - single and multipart sends with delivery reports;
 - idempotent retries;
+- contact sync when Contacts access is granted after pairing (added in rc.3);
 - recovery after a gateway restart, `kill -9` of the app, network loss (with a
   queued send) and a reboot;
 - the instrumented tests.
