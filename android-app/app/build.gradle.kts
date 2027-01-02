@@ -45,8 +45,8 @@ android {
         applicationId = "io.github.mrahmadt.handsetbridge"
         minSdk = 31
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.0-rc.3"
+        versionCode = 6
+        versionName = "1.0.0-rc.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

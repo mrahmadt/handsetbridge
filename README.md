@@ -15,7 +15,7 @@ apps use a plain [HTTPS JSON API](docs/phase-2/api.md), and signed
 [webhooks](docs/phase-2/webhooks.md) push new messages and send-status changes
 to your services. Texts go out from your own number at your normal plan rates.
 
-> **Status: [1.0.0-rc.3](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.3)
+> **Status: [1.0.0-rc.4](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.4)
 > is an SMS-only pre-release.** Debug builds have run on one physical phone
 > and Android 12–17 emulators. The signed APK installs on Android 16 and 17
 > emulators, but pairing and sending with it through a publicly trusted HTTPS
@@ -67,7 +67,7 @@ release app accepts only publicly trusted HTTPS certificates), and an
 1. **Install the gateway** on the server:
 
    ```sh
-   git clone --branch v1.0.0-rc.3 https://github.com/mrahmadt/handsetbridge.git
+   git clone --branch v1.0.0-rc.4 https://github.com/mrahmadt/handsetbridge.git
    cd handsetbridge
    ./setup.sh --domain sms.example.com
    ```
@@ -86,8 +86,8 @@ release app accepts only publicly trusted HTTPS certificates), and an
    [scan the MFA code](docs/phase-2/deployment.md#create-the-admin-account-and-enable-mfa)
    with your authenticator app.
 
-3. **Install the Android app.** Download `HandsetBridge-1.0.0-rc.3.apk` from
-   the [release page](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.3) and
+3. **Install the Android app.** Download `HandsetBridge-1.0.0-rc.4.apk` from
+   the [release page](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.4) and
    [verify it](#verify-the-download). Open it on the phone and allow your
    browser or file manager to install unknown apps. If Google Play Protect
    shows **App scan recommended**, choose **Scan app**.
@@ -182,7 +182,7 @@ following on a fresh virtual phone:
 - history and live sync;
 - single and multipart sends with delivery reports;
 - idempotent retries;
-- contact sync when Contacts access is granted after pairing (added in rc.3);
+- contact sync when Contacts access is granted after pairing (added in rc.4);
 - recovery after a gateway restart, `kill -9` of the app, network loss (with a
   queued send) and a reboot;
 - the instrumented tests.

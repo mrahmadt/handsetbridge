@@ -7,7 +7,11 @@ and the gateway image share one version number.
 
 ## [Unreleased]
 
-## [1.0.0-rc.3] - 2027-01-02
+## [1.0.0-rc.4] - 2027-01-02
+
+Replaces the `v1.0.0-rc.3` tag, which was never published: with Contacts
+access granted after pairing (the usual order), its app didn't pass on
+contact changes made on the phone until it restarted or reconnected.
 
 ### Added
 
@@ -120,7 +124,7 @@ before 1.0.0.
   disposable Android 12–17 AVDs. It can also install an unmodified signed
   APK and compare its installed SHA-256 with the input file.
 
-[Unreleased]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.3...HEAD
-[1.0.0-rc.3]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.2...v1.0.0-rc.3
+[Unreleased]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.2...v1.0.0-rc.4
 [1.0.0-rc.2]: https://github.com/mrahmadt/handsetbridge/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.1

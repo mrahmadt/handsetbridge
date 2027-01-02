@@ -1,9 +1,10 @@
 # Release checklist
 
-**1.0.0-rc.3 is an SMS-only candidate, not a stable release.** Its signed APK
-and matching gateway are built from the commit tagged `v1.0.0-rc.3`. Since
+**1.0.0-rc.4 is an SMS-only candidate, not a stable release.** Its signed APK
+and matching gateway are built from the commit tagged `v1.0.0-rc.4`. Since
 rc.2 it adds MCP Apps conversation excerpts, opt-in contact sync and contact
-editing (see [1.0.0-rc.3](#100-rc3)). The tables below record the rc.1 checks
+editing (see [1.0.0-rc.4](#100-rc4)). The `v1.0.0-rc.3` tag was never
+published. The tables below record the rc.1 checks
 unless marked otherwise.
 The owner-signed download still needs a successful pairing and send over
 publicly trusted HTTPS.
@@ -12,7 +13,7 @@ publicly trusted HTTPS.
 
 | Check | Result |
 |---|---|
-| Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registered seven MCP tools in rc.1 (12 since rc.3; see [1.0.0-rc.3](#100-rc3)) and rejects non-SMS frames and searches. |
+| Gateway: SQLCipher, linux/arm64 | Both packages passed `go test -race` and `go vet`. The default build registered seven MCP tools in rc.1 (12 since rc.4; see [1.0.0-rc.4](#100-rc4)) and rejects non-SMS frames and searches. |
 | Gateway: linux/amd64 under emulation on Apple silicon | The race-tested runtime built and reported `1.0.0-rc.1`. An OpenSSL 3.6.3 client verified HTTPS and the authenticated API before and after restart. LibreSSL clients failed the TLS handshake under emulation (see below). |
 | Gateway: earlier `govulncheck` v1.11.0 | No findings in that run. Review dependencies locally before release. |
 | Gateway image: earlier Trivy 0.58.1 scan | Go binary: 0 findings. Debian bookworm base: 229 OS findings, none with a fix available at scan time (11 HIGH; 1 CRITICAL, zlib CVE-2023-45853 in minizip). Review the actual tagged image before deployment. |
@@ -155,18 +156,18 @@ Built from `916b481` on 2027-01-01 after merging the Dependabot updates
 Not repeated for rc.2: the physical phone, installation through Files, QR
 scanning and the debug emulator matrix on Android 12–16.
 
-## 1.0.0-rc.3
+## 1.0.0-rc.4
 
-Built on 2027-01-02 from the commit tagged `v1.0.0-rc.3`. It adds MCP Apps
+Built on 2027-01-02 from the commit tagged `v1.0.0-rc.4`. It adds MCP Apps
 conversation excerpts (gateway schema v11), opt-in contact sync (v12) and
 contact edits (v13; Android database v2).
 
 | Check | Result |
 |---|---|
-| Gateway | The test image ran `go test -race` and `go vet` for both packages. The default build registers 12 MCP tools. The `1.0.0-rc.3` runtime image passed the local HTTPS and authenticated API check. `shellcheck` and the Python syntax check passed. |
+| Gateway | The test image ran `go test -race` and `go vet` for both packages. The default build registers 12 MCP tools. The `1.0.0-rc.4` runtime image passed the local HTTPS and authenticated API check. `shellcheck` and the Python syntax check passed. |
 | Android: JVM and lint | 226 debug and 226 release tests passed, with 7 lint warnings per variant and no errors. The tests include the Room migration from database v1 to v2, run against the exported schemas. |
 | Contact edits on the Surface Duo | Debug build under a separate package against an isolated gateway (Android 12). With edits off, requests returned 409. An update applied in about 0.2 s and the gateway's copy changed at once. A change that conflicted with the phone kept the phone's value. A duplicate name returned `CONTACT_EXISTS`, and a new contact was saved in **This phone only**. An edit resent after the app was frozen and killed was applied once. A contact held only by a read-only account was refused with `read_only`. A joined contact's job title changed in place without a duplicate row. Turning edits off returned 409 at once. |
-| Contacts watcher fix | With the first signed build on the Surface Duo, contacts added or changed on the phone didn't reach the gateway when Contacts access was granted after pairing, until the app restarted or reconnected. Android refuses a contacts watcher without that permission, and the app tried only once, when the connection started. It now tries again when access is granted and when sharing is turned on. A new emulator harness check grants Contacts access after pairing, turns sharing on and then adds a contact: before the fix it timed out after 120 s on Android 16 (the other 11 checks passed); with the fix, debug builds passed all 12 functional checks on Android 16 and 17, and the contact arrived in 26–28 s without an app restart. The `v1.0.0-rc.3` tag, first pushed on `4fa7680`, was moved to the fixed commit before the release was published. |
+| Contacts watcher fix | With the signed build of the `v1.0.0-rc.3` tag on the Surface Duo, contacts added or changed on the phone didn't reach the gateway when Contacts access was granted after pairing, until the app restarted or reconnected. Android refuses a contacts watcher without that permission, and the app tried only once, when the connection started. It now tries again when access is granted and when sharing is turned on. A new emulator harness check grants Contacts access after pairing, turns sharing on and then adds a contact: before the fix it timed out after 120 s on Android 16 (the other 11 checks passed); with the fix, debug builds passed all 12 functional checks on Android 16 and 17, and the contact arrived in 26–28 s without an app restart. The `v1.0.0-rc.3` tag on `4fa7680` has this bug and was never published; rc.4 replaces it. |
 
 ## Gateway TLS under emulation
 
