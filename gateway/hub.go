@@ -29,6 +29,8 @@ type phoneSession interface {
 	backlog(context.Context, DevicePrincipal) (deviceBacklog, error)
 	claimQueued(context.Context, DevicePrincipal, string, *string) (commandDelivery, error)
 	redeliverUnconfirmed(context.Context, DevicePrincipal, string) (commandDelivery, error)
+	contactEditFrames(context.Context, DevicePrincipal, string) ([]contactEditFrame, error)
+	recordContactEditResult(context.Context, DevicePrincipal, contactEditResultFrame) (string, error)
 }
 
 type hubConfig struct {
@@ -171,6 +173,51 @@ func (h *phoneHub) cancel(userID, deviceID, commandID string) {
 	_ = c.write(cancelFrame{Version: 1, Type: "command.cancel", CommandID: commandID})
 }
 
+// contactEditState reports whether the device is connected and, if so,
+// whether the phone currently allows contact edits.
+func (h *phoneHub) contactEditState(userID, deviceID string) (online, enabled bool) {
+	if h == nil {
+		return false, false
+	}
+	slot := h.existingSlot(phoneKey{userID, deviceID})
+	if slot == nil {
+		return false, false
+	}
+	c := h.current(slot)
+	return c != nil, c != nil && c.contactEditsEnabled.Load()
+}
+
+// dispatchContactEdit writes a recorded edit to the device's connection once
+// the phone has shown, with contacts.settings, that it understands edits. An
+// edit that is not written now is re-sent after the phone's next
+// contacts.settings.
+func (h *phoneHub) dispatchContactEdit(ctx context.Context, userID, deviceID, editID string) {
+	if h == nil {
+		return
+	}
+	slot := h.existingSlot(phoneKey{userID, deviceID})
+	if slot == nil {
+		return
+	}
+	slot.dispatchMu.Lock()
+	defer slot.dispatchMu.Unlock()
+	c := h.current(slot)
+	if c == nil || !c.ready || !c.editSettingsSeen {
+		return
+	}
+	frames, err := h.repo.contactEditFrames(ctx, c.principal, editID)
+	if err != nil {
+		c.log.Error("contact edit dispatch failed", "device_id", deviceID, "edit_id", editID)
+		return
+	}
+	for _, frame := range frames {
+		if c.write(frame) != nil {
+			return
+		}
+		c.log.Info("contact edit dispatched", "device_id", deviceID, "edit_id", editID)
+	}
+}
+
 // serve owns one phone WebSocket from upgrade to close.
 func (h *phoneHub) serve(w http.ResponseWriter, r *http.Request, principal DevicePrincipal) {
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
@@ -238,8 +285,13 @@ type phoneConn struct {
 	exit atomic.Pointer[closeSpec]
 
 	// Guarded by slot.dispatchMu.
-	ready          bool
-	sendingEnabled bool
+	ready            bool
+	sendingEnabled   bool
+	editSettingsSeen bool
+
+	// contactEditsEnabled is read without locks so listings never wait on a
+	// busy connection. Only contacts.settings, after the handshake, sets it.
+	contactEditsEnabled atomic.Bool
 
 	// Touched only by the connection's own goroutine.
 	streamID string
@@ -423,8 +475,11 @@ func (c *phoneConn) handshake(frames <-chan inbound) bool {
 	err = c.write(helloAckFrame{
 		Version: 1, Type: "hello_ack", StreamID: hello.StreamID, Ack: result.Ack,
 		ServerTime: time.Now().UTC(), WindowStart: result.WindowStart, SIMs: result.SIMs,
-		Limits:   helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
-		Features: helloAckFeatures{Contacts: &contactsFeature{Digest: result.ContactsDigest}},
+		Limits: helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
+		Features: helloAckFeatures{
+			Contacts:     &contactsFeature{Digest: result.ContactsDigest},
+			ContactEdits: &struct{}{},
+		},
 	})
 	if err != nil {
 		return false
@@ -598,6 +653,14 @@ func (c *phoneConn) run(frames <-chan inbound) {
 			if !c.handleContacts(frame) {
 				return
 			}
+		case contactsSettingsFrame:
+			if !c.handleContactSettings(*frame.EditsEnabled) {
+				return
+			}
+		case contactEditResultFrame:
+			if !c.handleContactEditResult(frame) {
+				return
+			}
 		default:
 			c.fatal("INVALID_FRAME", "unexpected frame")
 			return
@@ -652,6 +715,52 @@ func (c *phoneConn) handleContacts(frame contactsSnapshotFrame) bool {
 	return c.write(contactsAckFrame{
 		Version: 1, Type: "contacts.ack", SnapshotID: frame.SnapshotID, Digest: digest, Count: len(stage.contacts),
 	}) == nil
+}
+
+// handleContactSettings records whether the phone allows edits. The first
+// contacts.settings on a connection also re-sends every edit still awaiting a
+// result, whatever the value, so the phone can report on each of them.
+func (c *phoneConn) handleContactSettings(enabled bool) bool {
+	c.slot.dispatchMu.Lock()
+	defer c.slot.dispatchMu.Unlock()
+	first := !c.editSettingsSeen
+	c.editSettingsSeen = true
+	c.contactEditsEnabled.Store(enabled)
+	c.log.Info("contact edit settings", "device_id", c.principal.DeviceID, "edits_enabled", enabled)
+	if !first {
+		return true
+	}
+	frames, err := c.hub.repo.contactEditFrames(c.ctx, c.principal, "")
+	if err != nil {
+		return c.failure(err)
+	}
+	for _, frame := range frames {
+		if c.write(frame) != nil {
+			return false
+		}
+		c.log.Info("contact edit re-sent", "device_id", c.principal.DeviceID, "edit_id", frame.EditID)
+	}
+	return true
+}
+
+func (c *phoneConn) handleContactEditResult(frame contactEditResultFrame) bool {
+	state, err := c.hub.repo.recordContactEditResult(c.ctx, c.principal, frame)
+	switch {
+	case err == nil:
+		c.log.Info("contact edit result recorded", "device_id", c.principal.DeviceID,
+			"edit_id", frame.EditID, "state", state)
+		return c.write(contactEditAckFrame{
+			Version: 1, Type: "contact.edit.ack", EditID: frame.EditID, State: state,
+		}) == nil
+	case errors.Is(err, errInvalidEditResult):
+		c.log.Info("contact edit result rejected", "device_id", c.principal.DeviceID, "edit_id", frame.EditID)
+		return c.write(errorFrame{
+			Version: 1, Type: "error", Code: "INVALID_REPORT", Message: "contact edit result rejected",
+			EditID: frame.EditID,
+		}) == nil
+	default:
+		return c.failure(err)
+	}
 }
 
 func (c *phoneConn) handleReport(frame commandReportFrame) bool {

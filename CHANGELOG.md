@@ -17,8 +17,17 @@ and the gateway image share one version number.
   `contact_name` on message and conversation results, and send by contact name
   (`contact`, `contact_number` in `handsetbridge_send_sms`). Name resolution is
   strict: unknown or shared names and ambiguous numbers fail with
-  `CONTACT_NOT_FOUND`, `AMBIGUOUS_CONTACT` or `AMBIGUOUS_NUMBER`. Contact editing
-  is not included.
+  `CONTACT_NOT_FOUND`, `AMBIGUOUS_CONTACT` or `AMBIGUOUS_NUMBER`.
+- Contact editing (schema v13). With **Allow contact edits** on in the Android
+  app (off by default) and the new `contacts_write` grant, AI clients can change
+  names, organisation, job title, numbers and emails of shared contacts
+  (`handsetbridge_update_contact`) and add contacts
+  (`handsetbridge_create_contact`), then follow each edit with
+  `handsetbridge_get_contact_edit`. Contacts are never deleted. Edits are never
+  queued, expire after two minutes, fail with `conflict` if the contact changed
+  on the phone, and are capped per hour (`serve --max-contact-edits-per-hour`,
+  default 60). The phone lists recent edits, and the portal's audit log shows
+  every edit. `handsetbridge_list_devices` reports `contact_edits_enabled`.
 
 ## [1.0.0-rc.2] - 2027-01-01
 

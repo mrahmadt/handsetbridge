@@ -17,6 +17,9 @@ import io.github.mrahmadt.handsetbridge.PairingCredentialStore
 import io.github.mrahmadt.handsetbridge.PairingWorkflow
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.data.RoomBridgeStore
+import io.github.mrahmadt.handsetbridge.edits.ContactEditExecutor
+import io.github.mrahmadt.handsetbridge.edits.ContactEditor
+import io.github.mrahmadt.handsetbridge.edits.ProviderContactEditor
 import io.github.mrahmadt.handsetbridge.net.Backoff
 import io.github.mrahmadt.handsetbridge.net.ConnectionCredentials
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
@@ -75,9 +78,14 @@ class BridgeGraph(private val context: Context) {
     private val contactsSource = ProviderContactsSource(context.contentResolver, permissions)
 
     // A fresh process id marks every earlier attempt marker as "from a previous run".
-    private val ledger = CommandLedger(outbox, UUID.randomUUID().toString())
+    private val processId = UUID.randomUUID().toString()
+    private val ledger = CommandLedger(outbox, processId)
     val executor: CommandExecutor by lazy {
         CommandExecutor(store, ledger, AndroidSmsSender(context), sims, settings, permissions, clock, serverClock)
+    }
+    val contactEditor: ContactEditor = ProviderContactEditor(context)
+    private val editExecutor: ContactEditExecutor by lazy {
+        ContactEditExecutor(store, contactEditor, settings, permissions, clock, serverClock, processId)
     }
 
     private val socketFactory = OkHttpPhoneSocketFactory()
@@ -120,7 +128,7 @@ class BridgeGraph(private val context: Context) {
         this.supervisor = supervisor
         engineJob = scope.launch {
             launch {
-                settings.values.map { it.allowRemoteSending to it.shareContacts }
+                settings.values.map { Triple(it.allowRemoteSending, it.shareContacts, it.allowContactEdits) }
                     .distinctUntilChanged().drop(1)
                     .collect { supervisor.post(Tick.SETTINGS_CHANGED) }
             }
@@ -184,6 +192,7 @@ class BridgeGraph(private val context: Context) {
             status = status,
             out = sink,
             contacts = ContactsSync(contactsSource, settings, contactsStatus, clock),
+            edits = editExecutor,
         )
     }
 

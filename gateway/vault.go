@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,11 @@ type Message struct {
 	Source          string    `json:"source"`
 }
 
-const vaultSchemaVersion = 12
+const vaultSchemaVersion = 13
+
+// apiKeyGrants are the permissions an API key can hold. contacts_write
+// requires contacts.
+var apiKeyGrants = []string{"metadata", "bodies", "send", "contacts", "contacts_write"}
 
 type Vault struct {
 	db        *sql.DB
@@ -436,6 +441,12 @@ func migrateVaultTo(ctx context.Context, conn *sql.Conn, target int) error {
 		}
 		version = 12
 	}
+	if version == 12 && version < target {
+		if err := applyMigration(ctx, conn, schemaV13Statements(), 13); err != nil {
+			return err
+		}
+		version = 13
+	}
 	if version != target {
 		return fmt.Errorf("unsupported database schema version %d", version)
 	}
@@ -543,9 +554,12 @@ func (v *Vault) StoreAPIKey(ctx context.Context, record APIKeyRecord) error {
 		return errors.New("invalid API key ID")
 	}
 	for _, grant := range record.Grants {
-		if grant != "metadata" && grant != "bodies" && grant != "send" && grant != "contacts" {
+		if !slices.Contains(apiKeyGrants, grant) {
 			return fmt.Errorf("unknown API key grant %q", grant)
 		}
+	}
+	if slices.Contains(record.Grants, "contacts_write") && !slices.Contains(record.Grants, "contacts") {
+		return errors.New("the contacts_write grant requires the contacts grant")
 	}
 	grants, err := json.Marshal(record.Grants)
 	if err != nil {

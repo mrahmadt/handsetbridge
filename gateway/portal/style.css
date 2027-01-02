@@ -59,6 +59,8 @@ strong { font-weight: 640 }
 .panel, .login, .empty, .list { border: 1px solid var(--line); border-radius: 14px; background: white }
 .panel, .login, .empty { padding: clamp(20px, 3vw, 34px) }
 .panel + .panel, .list + .panel, .panel + .list { margin-top: 20px }
+.list + .section { margin-top: 44px }
+.section { margin-bottom: 16px }
 .panel h2 + .actions { margin-top: 12px }
 .login { max-width: 456px; margin: min(6vh, 60px) auto 0 }
 .login h1 { font-size: 1.85rem }
@@ -71,6 +73,8 @@ strong { font-weight: 640 }
 .grid > * { min-width: 0 }
 .grid.apps { grid-template-columns: 1.22fr .72fr 1.1fr 1fr .9fr .74fr }
 .grid.audit { grid-template-columns: 1fr 1.2fr 1.35fr }
+.grid.edits { grid-template-columns: .9fr .8fr 1fr 1.7fr .9fr }
+.grid.edits small { display: block; color: var(--sub); overflow-wrap: anywhere }
 .grid + .grid, .list > details, .list > details + details, .route + .route { border-top: 1px solid var(--line) }
 .labels { background: #eaf0f6; color: #38516c; font-size: .84rem; font-weight: 600; padding-block: 12px }
 summary { cursor: pointer; list-style: none }
@@ -103,7 +107,7 @@ input:not([type=checkbox]), select { width: 100%; margin-top: 6px; display: bloc
 input::placeholder { color: #576d85 }
 input[type=checkbox] { width: 19px; height: 19px; margin: 0; flex: none }
 input:disabled { opacity: .65 }
-.check { cursor: pointer; min-height: 42px; font-weight: 500 }
+.check { cursor: pointer; min-height: 42px; padding-block: 6px; font-weight: 500 }
 fieldset { margin: 18px 0 0; border: 0; padding: 0; min-width: 0 }
 legend { margin-bottom: 6px; padding: 0 }
 .choice { padding: 10px 0; border-top: 1px solid var(--line) }
@@ -136,13 +140,14 @@ dialog h2 { padding-right: 36px }
   nav { order: 3; width: 100%; justify-content: space-between; gap: 6px; min-height: 48px }
   nav a { font-size: .875rem }
   main { padding-top: 26px }
-  .grid, .grid.apps, .grid.audit { grid-template-columns: 1fr 1fr; padding: 16px; gap: 12px; font-size: .94rem }
+  .grid, .grid.apps, .grid.audit, .grid.edits { grid-template-columns: 1fr 1fr; padding: 16px; gap: 12px; font-size: .94rem }
   .grid.labels { display: none }
   .grid { align-items: start }
   .grid > span[data-label]::before { display: block; content: attr(data-label); color: var(--sub); font-size: .8rem; margin-right: 6px }
   summary > span:last-child { grid-column: 1 / -1; justify-content: start }
   summary > span:last-child::after { margin-left: auto; margin-right: 5px }
   .audit > :last-child { grid-column: 1 / -1 }
+  .edits > :nth-child(4) { grid-column: 1 / -1 }
   .detail { padding: 18px }
   .route { align-items: baseline; gap: 8px }
   .route > :first-child { flex: 1 1 75% }

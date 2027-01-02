@@ -50,7 +50,7 @@ func newHarness(t *testing.T, options ...HandlerOption) *gatewayHarness {
 		t.Fatal(err)
 	}
 	server := httptest.NewTLSServer(NewHandler(vault, vault, vault, vault, vault,
-		append([]HandlerOption{WithContacts(vault)}, options...)...))
+		append([]HandlerOption{WithContacts(vault), WithContactEdits(vault)}, options...)...))
 	t.Cleanup(server.Close)
 	endpoint, err := url.Parse(server.URL + "/mcp")
 	if err != nil {

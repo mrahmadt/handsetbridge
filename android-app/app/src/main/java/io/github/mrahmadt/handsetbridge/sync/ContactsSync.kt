@@ -46,6 +46,8 @@ data class ContactsStatus(
     val syncing: Boolean = false,
     /** The last attempt could not read the phone's contacts. */
     val readFailed: Boolean = false,
+    /** The gateway advertised `features.contact_edits` on this connection. */
+    val editsSupported: Boolean = false,
 )
 
 class ContactsStatusBoard {
@@ -79,8 +81,11 @@ class ContactsSync(
     private var failed = false
     private var inFlight: InFlight? = null
 
-    /** [digest] is `features.contacts.digest`, or null when the gateway does not support contacts. */
-    fun onHelloAck(digest: String?) {
+    /**
+     * [digest] is `features.contacts.digest`, or null when the gateway does not support contacts;
+     * [editsSupported] is whether it advertised `features.contact_edits` (shown on the dashboard only).
+     */
+    fun onHelloAck(digest: String?, editsSupported: Boolean = false) {
         supported = digest != null
         gatewayDigest = digest ?: ""
         due = supported
@@ -92,6 +97,7 @@ class ContactsSync(
                 sharedCount = if (supported) it.sharedCount else null,
                 syncing = false,
                 readFailed = false,
+                editsSupported = editsSupported,
             )
         }
     }

@@ -30,6 +30,7 @@ class RoomBridgeStore(private val db: BridgeDatabase) : BridgeStore {
             dao.clearSources()
             dao.wipeCommands()
             dao.wipeSendLog()
+            dao.wipeContactEdits()
             dao.wipeMeta()
         }
         changeSignal.tryEmit(Unit)
@@ -41,6 +42,7 @@ class RoomBridgeStore(private val db: BridgeDatabase) : BridgeStore {
         fun open(context: Context): RoomBridgeStore =
             RoomBridgeStore(
                 Room.databaseBuilder(context.applicationContext, BridgeDatabase::class.java, DATABASE_NAME)
+                    .addMigrations(*BridgeMigrations.ALL)
                     .build(),
             )
     }

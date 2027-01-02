@@ -90,3 +90,53 @@ data class SendLogRow(
     @ColumnInfo(name = "command_id") val commandId: String,
     @ColumnInfo(name = "at_ms") val atMs: Long,
 )
+
+/** Where a contact edit is; each step is committed before the next starts. */
+object EditPhase {
+    const val RECEIVED = "received"
+
+    /** The attempt marker: the provider batch may have run. Never applied again after a restart. */
+    const val ATTEMPTED = "attempted"
+    const val FINAL = "final"
+}
+
+/** Wire spellings of `contact.edit.result` states. */
+object EditState {
+    const val APPLIED = "applied"
+    const val FAILED = "failed"
+    const val EXPIRED = "expired"
+    const val OUTCOME_UNKNOWN = "outcome-unknown"
+}
+
+/** One `contact.edit` and its result. Holds no number or email once the edit has a result. */
+@Entity(tableName = "contact_edits", indices = [Index("received_at_ms")])
+data class ContactEditRow(
+    @PrimaryKey @ColumnInfo(name = "edit_id") val editId: String,
+    val kind: String,
+    @ColumnInfo(name = "client_name") val clientName: String,
+    @ColumnInfo(name = "contact_key") val contactKey: String,
+    @ColumnInfo(name = "expires_at_ms") val expiresAtMs: Long?,
+    /** The `contact.edit` frame, kept until the edit has a result and then blanked. */
+    @ColumnInfo(name = "request_json") val requestJson: String,
+    @ColumnInfo(name = "received_at_ms") val receivedAtMs: Long,
+    val phase: String,
+    @ColumnInfo(name = "attempt_at_ms") val attemptAtMs: Long? = null,
+    /** Process that committed the attempt marker; lets restart recovery spot orphans. */
+    @ColumnInfo(name = "attempt_process") val attemptProcess: String? = null,
+    /** The result state, wire spelling; null until decided. */
+    val state: String? = null,
+    val reason: String = "",
+    @ColumnInfo(name = "result_contact_key") val resultContactKey: String = "",
+    /** The contact's name for the phone's edit list. */
+    @ColumnInfo(name = "contact_name") val contactName: String = "",
+    /** A short description of the change, without numbers or emails. */
+    val summary: String = "",
+    /** The gateway confirmed the result (`contact.edit.ack`). */
+    val acked: Boolean = false,
+    /** The gateway refused the result (`INVALID_REPORT`); it is not sent again. */
+    @ColumnInfo(name = "dead_letter") val deadLetter: Boolean = false,
+    @ColumnInfo(name = "finished_at_ms") val finishedAtMs: Long? = null,
+) {
+    override fun toString(): String =
+        "ContactEditRow(editId=$editId, kind=$kind, phase=$phase, state=$state, reason=$reason, acked=$acked, deadLetter=$deadLetter)"
+}

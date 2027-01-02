@@ -42,11 +42,15 @@ Material 3, `minSdk` 31, `compileSdk` 37.1, `targetSdk` 37.
   read.
 - **Sends SMS on the gateway's command**, only when "Allow remote sending" is on.
   See [Send safety](#send-safety).
-- **Shares contacts read-only, only when "Share contacts with your gateway" is
-  on** (off by default). See [Contact sharing](#contact-sharing).
+- **Shares contacts, only when "Share contacts with your gateway" is on** (off by
+  default). See [Contact sharing](#contact-sharing).
+- **Applies contact edits from the gateway, only when "Allow contact edits" is
+  also on** (off by default). Contacts are never deleted. See
+  [Contact edits](#contact-edits).
 - **Shows a dashboard**: connection state, last sync and backfill progress, SIMs,
-  remote-sending switch and hourly limit, the contact-sharing switch and status,
-  recent sends (state and masked recipient, never text), a permissions checklist
+  remote-sending switch and hourly limit, the contact-sharing and contact-edit
+  switches and status, the account new contacts are saved to, recent contact
+  edits, recent sends (state and masked recipient, never text), a permissions checklist
   with rationale, a battery-optimization prompt, "Pause everything", and "Unpair
   this phone".
 
@@ -63,10 +67,11 @@ Material 3, `minSdk` 31, `compileSdk` 37.1, `targetSdk` 37.
 | `READ_SMS` (runtime) | Backfill and observe SMS. Without it nothing is uploaded. |
 | `READ_PHONE_STATE` (runtime) | SIM inventory. Without it the gateway sees no SIMs and sends are refused. |
 | `SEND_SMS` (runtime) | Only needed when remote sending is on. |
-| `READ_CONTACTS` (runtime, optional) | Only requested when you turn on **Share contacts with your gateway**. Read-only: the app never asks for `WRITE_CONTACTS`. |
+| `READ_CONTACTS` (runtime, optional) | Only requested when you turn on **Share contacts with your gateway**. |
+| `WRITE_CONTACTS` (runtime, optional) | Only requested when you turn on **Allow contact edits**. Used only to apply the gateway's contact edits while that switch is on. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Lets the user exempt the app so Android does not pause the connection. |
 
-The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, `WRITE_CONTACTS`
+The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, `GET_ACCOUNTS`
 or screen recording. Each runtime permission is explained in the app before the
 system dialog appears. On Android 15 and later, Android blocks `READ_SMS` and
 `SEND_SMS` for an app installed from a downloaded file until the owner taps
@@ -108,7 +113,8 @@ text) so the gateway receives each sent message once.
 
 ## Contact sharing
 
-Sharing is **off by default** and read-only. Turning it on asks for `READ_CONTACTS`.
+Sharing is **off by default**. Turning it on asks for `READ_CONTACTS`. Sharing
+alone never changes contacts; see [Contact edits](#contact-edits) for that.
 Once the gateway's `hello_ack` carries `features.contacts`, the phone reads
 `ContactsContract` (`ProviderContactsSource`) and uploads a full snapshot as
 `contacts.snapshot` frames, as specified in `docs/phase-2/protocol.md`. A gateway
@@ -142,7 +148,61 @@ dashboard says "Gateway update needed".
   keeps its copy until it is cleared there.
 - **Privacy:** contacts are not stored in Room or SharedPreferences (only the
   on/off switch is), are not logged, and every class holding them has a redacting
-  `toString`.
+  `toString`. The one exception is the edit list described below.
+
+## Contact edits
+
+"Allow contact edits" sits under the sharing switch, is **off by default**, and
+can only be on while sharing is on (turning sharing off turns it off too).
+Turning it on shows what it allows, then asks for `WRITE_CONTACTS`. While it is
+on, edits apply without a prompt and each one is listed under **Recent contact
+edits**. The wire format is the "Contact edits" section of
+`docs/phase-2/protocol.md`.
+
+- **Gating:** `edits_enabled` is sharing on, edits on, and both contact
+  permissions granted. The phone sends `contacts.settings` right after
+  `hello_ack` and whenever that value changes (no reconnect), but only to a
+  gateway whose `hello_ack` carries `features.contact_edits`. Other gateways never
+  receive a contact-edit frame, and the dashboard says "Gateway update needed".
+- **Order** (`edits/ContactEditExecutor.kt`): persist the edit by `edit_id` (a
+  duplicate re-sends the stored result, or is ignored while in progress); check
+  `expired` (against the gateway-corrected clock), then `edits_disabled`,
+  `permission_denied`, a malformed edit (`invalid`), `not_found`, and finally
+  `conflict`, `read_only` or `invalid` while planning the change; commit
+  the **attempt marker**; run one `ContentResolver.applyBatch`; persist the
+  result; send `contact.edit.result` and repeat it after every reconnect until
+  `contact.edit.ack`. An `error` frame with `INVALID_REPORT` and the same
+  `edit_id` stops the repeats. After an applied edit a fresh contacts snapshot is
+  sent without the 30-second debounce. An edit with an attempt marker and no
+  result after a restart, or after an interruption in the same process (the
+  engine stopping, or the result failing to save), is reported
+  `outcome-unknown` (`restart_after_attempt`) and never applied again.
+- **Planning** (`edits/ContactEditPlanner.kt`, pure Kotlin): `base` values are
+  compared with the contact after the same cleanup the snapshot uses, so a
+  contact changed on the phone since the gateway's copy fails with `conflict`.
+  `set` fields go to the raw contact the name comes from when it is writable,
+  else the first writable one. When that raw contact has no row of the field's
+  kind, the writable row the contact shows is changed instead, and a row is
+  inserted only when there is none to change. Name changes update
+  the given and family name and let the provider rebuild the display name.
+  `remove_*` delete matching rows from writable raw contacts; a value that only a
+  read-only account (for example WhatsApp) holds fails with `read_only`, and a
+  value that is not on the contact fails with `conflict`. `add_*` skip values the
+  contact already has. Numbers match the way the gateway matches them (an
+  international number and a local one match when the local digits, at least 7,
+  end the international digits); emails match case-insensitively. An edit that
+  would leave the contact without a name, a number or email, or over a snapshot
+  limit fails with `invalid`. Contacts are never deleted.
+- **New contacts** go to the account shown under "New contacts are saved to":
+  the first Google account by default, else "This phone only". Writable accounts
+  are found without `GET_ACCOUNTS`: accounts seen in `RawContacts` whose contacts
+  sync adapter supports uploading, plus this phone. Read-only accounts are never
+  offered or written.
+- **Stored on the phone:** each edit's row in Room (`contact_edits`) keeps the
+  app's name, the contact's name, a short summary such as "added a number,
+  changed job title" and the result. The requested values (including numbers
+  and emails) are kept only until the edit has a result. The list keeps the 50
+  newest edits, never shows a number or email, and is wiped on unpair.
 
 ## Pause and unpair
 
@@ -157,10 +217,13 @@ credentials and the local database.
   Android Keystore key (`PairingCredentialStore.kt`). Backup and device transfer
   are disabled.
 - Synced-message map, outbox (contiguous `seq`, one persisted `event_id` per row),
-  commands, and the send log: Room (`data/`), written transactionally.
-- Settings ("Allow remote sending", "Share contacts with your gateway", hourly
-  limit, pause): `BridgeSettings` (SharedPreferences). No contact data is stored
-  on the phone.
+  commands, the send log, and contact edits: Room (`data/`), written
+  transactionally. Schema changes use Room migrations (`BridgeMigrations`), never
+  a destructive reset.
+- Settings ("Allow remote sending", "Share contacts with your gateway", "Allow
+  contact edits", the account for new contacts, hourly limit, pause):
+  `BridgeSettings` (SharedPreferences). The only contact data stored on the phone
+  is the edit list described under [Contact edits](#contact-edits).
 
 ## Network trust
 
@@ -233,6 +296,11 @@ machines are tested without a device:
   size, digest determinism, and the session rules (nothing sent while sharing is
   off, the permission is missing or the gateway lacks `features.contacts`; send,
   skip, clear and resend by digest; one snapshot in flight; contacts after SMS);
+- contact edits: the new frames, `contacts.settings` gating and updates without
+  a reconnect, each result and reason, dedupe, restart after the attempt marker,
+  result retry until ack, `INVALID_REPORT`, the edit planner (writable and
+  read-only raw contacts, number matching, conflicts, limits) and the Room
+  migration;
 - one WebSocket round trip against an OkHttp `MockWebServer` over TLS.
 
 A command for any channel other than SMS fails before it reaches the radio.
@@ -240,8 +308,13 @@ Debug and release builds run the same suite.
 
 ## Known limitations
 
-The app supports SMS only. It doesn't sync MMS or RCS. Contacts are shared
-read-only and one-way; the app never edits them.
+The app supports SMS only. It doesn't sync MMS or RCS. Contacts change only
+through "Allow contact edits" and are never deleted.
+
+- The contacts provider side of edits (`ProviderContactEditor`) needs a real
+  device to test: raw contact writability, display name rebuilding, the account
+  of new contacts, and how other apps' accounts react are not covered by the JVM
+  tests.
 
 - Message bodies longer than 4096 characters are truncated without a signal.
 - Rows uploaded before the SIM permission or the first `hello_ack` carry an empty

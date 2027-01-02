@@ -1,6 +1,7 @@
 package io.github.mrahmadt.handsetbridge.net
 
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
+import io.github.mrahmadt.handsetbridge.edits.ContactEditExecutor
 import io.github.mrahmadt.handsetbridge.protocol.AckSim
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 import io.github.mrahmadt.handsetbridge.protocol.Inbound
@@ -71,6 +72,7 @@ class PhoneSession(
     private val out: FrameSink,
     private val pipelineLimit: Int = PIPELINE_LIMIT,
     private val contacts: ContactsSync? = null,
+    private val edits: ContactEditExecutor? = null,
 ) {
     private var ready = false
     private var ackedThrough = 0L
@@ -125,10 +127,12 @@ class PhoneSession(
             Tick.RECONCILE -> {
                 scanNeeded = true
                 contacts?.retryFailed()
+                edits?.onSettingsChanged(out)
                 driveSync()
             }
             Tick.HOUSEKEEPING -> {
                 executor.housekeeping(out)
+                edits?.housekeeping(out)
                 driveSync()
             }
             Tick.REPORTS_CHANGED -> {
@@ -140,7 +144,10 @@ class PhoneSession(
                     Directive.Close(1000, "refresh hello", immediate = true)
                 } else {
                     if (tick != Tick.SIMS_CHANGED) contacts?.request()
+                    // The edits switch never needs a new hello: contacts.settings updates the gateway.
+                    edits?.onSettingsChanged(out)
                     executor.flushReports(out, force = false)
+                    edits?.flushResults(out, force = false)
                     driveSync()
                 }
             }
@@ -171,7 +178,8 @@ class PhoneSession(
         sync.adoptWindow(windowStart)
         val rebound = sync.adoptSimBindings()
         executor.onSessionStart(frame.sims)
-        contacts?.onHelloAck(frame.contactsDigest)
+        contacts?.onHelloAck(frame.contactsDigest, frame.contactEdits)
+        edits?.onSessionStart(frame.contactEdits)
 
         ready = true
         scanNeeded = true
@@ -182,6 +190,7 @@ class PhoneSession(
         }
         status.update { it.copy(phase = ConnectionPhase.ONLINE, detail = null, syncComplete = false) }
         executor.onHelloAcked(out)
+        if (edits?.onHelloAcked(out) == true) contacts?.request()
         return driveSync()
     }
 
@@ -212,6 +221,15 @@ class PhoneSession(
                 contacts?.onAck(frame)
                 return driveSync()
             }
+            is Inbound.ContactEdit -> {
+                // An applied edit is shared at once, not after the contacts observer's debounce.
+                if (edits?.onEdit(frame, out) == true) contacts?.request()
+                return driveSync()
+            }
+            is Inbound.ContactEditAck -> {
+                edits?.onAck(frame)
+                return Directive.Continue
+            }
             else -> return Directive.Continue
         }
     }
@@ -219,6 +237,7 @@ class PhoneSession(
     private suspend fun onError(frame: Inbound.Error): Directive = when (frame.code) {
         "INVALID_REPORT" -> {
             frame.commandId?.let { executor.onReportRejected(it) }
+            frame.editId?.let { edits?.onResultRejected(it) }
             Directive.Continue
         }
         "STREAM_MISMATCH", "DEVICE_REVOKED" -> Directive.Close(1008, frame.code, fatal = true)

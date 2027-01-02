@@ -194,9 +194,10 @@ matter.
 ## Good to know
 
 - **SMS only:** no MMS, RCS, WhatsApp or other messaging apps. Contact names are
-  optional and read-only: turn on **Share contacts** in the app and give an AI
-  client the `contacts` permission to see names on messages, look people up and
-  send by name.
+  optional: turn on **Share contacts** in the app and give an AI client the
+  `contacts` permission to see names on messages, look people up and send by
+  name. To let it fix or add contacts too (never delete), also turn on
+  **Allow contact edits** and give it the `contacts_write` permission.
   The app has no notification listener or Accessibility service.
 - **Sideloaded only:** Google Play restricts SMS permissions to default SMS apps
   and a few approved uses, so HandsetBridge is not on Google Play. Install the APK from GitHub

@@ -533,6 +533,7 @@ docker compose exec gateway handsetbridge-gateway create-pairing-code \
 | `bodies` | Alongside `metadata`, permits SMS text in reads and full-text search. |
 | `send` | `handsetbridge_send_sms`, status and cancel. **Costs money**; give it only to clients you trust. |
 | `contacts` | Contacts the user shares from the phone (read-only): `handsetbridge_search_contacts`, `handsetbridge_get_contact`, contact names on message results, and `contact` in `handsetbridge_send_sms`. Off by default. Works only while Share contacts is on in the phone app. |
+| `contacts_write` | Alongside `contacts`, lets the app change shared contacts and add new ones (never delete): `handsetbridge_update_contact`, `handsetbridge_create_contact`, `handsetbridge_get_contact_edit`. Off by default. Works only while the phone is connected with **Allow contact edits** on, which is off by default. Every edit appears in the portal's audit log. |
 
 Specifying a SIM excludes other SIMs and unknown-SIM history. Whole-phone
 access includes unknown-SIM history and future SIMs on that phone. All-phone
@@ -561,7 +562,7 @@ docker compose exec gateway handsetbridge-gateway list-devices \
 
 For a normal app, use `POST /api/v1/list_devices` with `{}`, a bearer key and
 `Content-Type: application/json`. No MCP client is required. See the
-[API reference](api.md) for examples, all nine operations and error codes.
+[API reference](api.md) for examples, all twelve operations and error codes.
 
 Point an MCP client at `https://gateway.example.com/mcp` with the header
 `Authorization: Bearer <api key>`. The server speaks stateless Streamable HTTP
@@ -578,7 +579,8 @@ Tools: `handsetbridge_list_devices`, `handsetbridge_list_conversations`,
 `handsetbridge_read_messages`, `handsetbridge_search_messages`,
 `handsetbridge_send_sms`, `handsetbridge_get_send_status`,
 `handsetbridge_cancel_send`, `handsetbridge_search_contacts`,
-`handsetbridge_get_contact`.
+`handsetbridge_get_contact`, `handsetbridge_update_contact`,
+`handsetbridge_create_contact`, `handsetbridge_get_contact_edit`.
 
 MCP Apps-capable clients may show the optional Conversation excerpt view for
 search results when the owner has enabled it for that app in the portal.
@@ -587,7 +589,8 @@ search results when the owner has enabled it for that app in the portal.
 
 - **Rate limits.** The gateway caps sends per hour (`serve --max-sends-per-hour`,
   default 60). The phone has its own hourly cap (default 30). Both apply in
-  addition to any lower per-key limit set in Apps.
+  addition to any lower per-key limit set in Apps. Contact changes have their
+  own per-user cap (`serve --max-contact-edits-per-hour`, default 60).
 - **Unknown outcomes.** If a phone crashes or loses power after it began sending,
   the command ends in `outcome-unknown` and is **never retried automatically**.
   Check the phone's sent history before re-sending.

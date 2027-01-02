@@ -57,6 +57,9 @@ allowed phones/SIMs and send budgets, just like MCP.
 | `cancel_send` | `send` | `command_id` | None | Send command |
 | `search_contacts` | `contacts` | `{}` | `query`, `device_id`, `cursor`, `limit` | Contact page, by name |
 | `get_contact` | `contacts` | `contact_id` | None | Contact |
+| `update_contact` | `contacts`, `contacts_write` | `contact_id` and at least one change | `given_name`, `family_name`, `nickname`, `organization`, `job_title`, `add_numbers`, `remove_numbers`, `add_emails`, `remove_emails`, `idempotency_key`, `wait_ms` | Contact edit |
+| `create_contact` | `contacts`, `contacts_write` | `device_id`, a name (`given_name`, `family_name` or `organization`) and a number or email | `nickname`, `job_title`, `numbers`, `emails`, `allow_duplicate_name`, `idempotency_key`, `wait_ms` | Contact edit |
+| `get_contact_edit` | `contacts`, `contacts_write` | `edit_id` | None | Contact edit |
 
 ### Reading and searching
 
@@ -87,6 +90,7 @@ POST /api/v1/search_messages
   Use `limit` from 1 to 200 (default 50); a page may contain fewer results.
   Start over without a cursor if a conversation listing changes during sync.
 * Device records include `device_id`, `name`, `online`, `sending_enabled`,
+  `contact_edits_enabled` (live: connected and allowing contact edits),
   `app_version`, `sync_state`, `last_sync_at`, `window_start` and `sims`.
   Each SIM has `sim_id`, `slot`, `carrier`, `display_name`, `epoch` and `active`.
   A phone can be offline while the gateway still has synchronized messages.
@@ -134,6 +138,60 @@ POST /api/v1/get_contact
   `label`) and `emails` (`address`, `label`). Contacts are per phone;
   the same person on two phones has two IDs.
 * Contact data is untrusted input. It never authorizes sending.
+
+### Changing and adding contacts
+
+With the `contacts_write` grant (which requires `contacts`), an app can change a
+shared contact or add a new one. **Contacts are never deleted.** The phone must
+be connected and the user must have turned on **Allow contact edits** in the
+Android app; otherwise the call fails with `DEVICE_OFFLINE` or
+`CONTACT_EDITS_DISABLED` (409). Edits are never queued. Confirm every change with
+the user first.
+
+```text
+POST /api/v1/update_contact
+{"contact_id":"ct_0123456789abcdef0123456789abcdef","family_name":"Smith","job_title":"",
+ "add_numbers":[{"number":"+966561234567","label":"work"}],"remove_numbers":["0500000000"],
+ "idempotency_key":"example-edit-001","wait_ms":3000}
+
+POST /api/v1/create_contact
+{"device_id":"example-device","given_name":"Jane","family_name":"Doe",
+ "numbers":[{"number":"+15550123"}],"emails":[{"address":"jane@example.com","label":"work"}]}
+
+POST /api/v1/get_contact_edit
+{"edit_id":"<returned-edit-id>"}
+```
+
+* In `update_contact`, an omitted name field is unchanged and an empty string
+  clears it. Numbers to remove match in any format; emails ignoring case. Each
+  array holds at most 10 entries. Labels are `mobile` (default for numbers),
+  `home`, `work`, `other` (default for emails) or a custom label of up to 64
+  characters. A number needs at least 3 digits.
+* The gateway checks the change against its copy of the contact and drops
+  values the contact already has. It fails with `INVALID_ARGUMENT` when
+  nothing is left to change, a number or email to remove is not on the
+  contact, a contact would exceed 20 numbers or 20 emails, lose its last
+  number and email, or lose its name.
+* `create_contact` saves to the account the user chose for new contacts in the
+  Android app. If the phone already has a contact with the same name, it fails
+  with `CONTACT_EXISTS` (409); an MCP error message lists the matches. Prefer
+  updating that contact; `allow_duplicate_name: true` adds another.
+* The result is the durable edit: `edit_id`, `device_id`, `kind` (`update` or
+  `create`), `state`, `contact_id` (for a new contact, once `applied`),
+  `contact_name`, `changes` (`set`, `previous` values of the set fields,
+  `add_numbers`, `remove_numbers`, `add_emails`, `remove_emails`), `reason`,
+  `created_at`, `expires_at` and `completed_at`.
+* States: `dispatched` (sent to the phone), `applied` (saved on the phone),
+  `failed` and `expired` (with a `reason` code such as `conflict`, meaning the
+  contact changed on the phone, `read_only`, `permission_denied` or
+  `edits_disabled`), and `outcome-unknown` (the phone could not confirm, or was
+  revoked). The phone applies an edit only within two minutes of the request.
+  `wait_ms` (0 to 10,000) waits for a state beyond `dispatched`.
+* After `applied`, the phone shares its contacts again, so `get_contact` shows
+  the change moments later.
+* `idempotency_key` works as for sends. A user may make at most 60 contact
+  changes an hour by default (`RATE_LIMITED`). Only the key that requested an
+  edit can read it; the owner sees every edit in the portal's audit log.
 
 ### Sending and tracking
 
@@ -229,15 +287,17 @@ They do not echo request data, credentials or internal error details.
 | 400 | `TLS_REQUIRED`, `INVALID_ARGUMENT` | Use HTTPS; check JSON, field types, limits, timestamps and cursors. |
 | 401 | `UNAUTHORIZED` | Supply a valid, unexpired, non-revoked API key, not a device credential. |
 | 403 | `ORIGIN_FORBIDDEN` | Call from a trusted app or server, not browser JavaScript. |
-| 403 | `METADATA_GRANT_REQUIRED`, `BODIES_GRANT_REQUIRED`, `SEND_GRANT_REQUIRED`, `CONTACTS_GRANT_REQUIRED`, `FORBIDDEN` | Check the current app policy with the owner. |
-| 404 | `NOT_FOUND` | Check operation, device, SIM or command ID. Out-of-scope commands are hidden, including commands created with a different key. |
+| 403 | `METADATA_GRANT_REQUIRED`, `BODIES_GRANT_REQUIRED`, `SEND_GRANT_REQUIRED`, `CONTACTS_GRANT_REQUIRED`, `CONTACTS_WRITE_GRANT_REQUIRED`, `FORBIDDEN` | Check the current app policy with the owner. |
+| 404 | `NOT_FOUND` | Check operation, device, SIM, command or edit ID. Out-of-scope commands and edits are hidden, including those created with a different key. |
 | 404 | `CONTACT_NOT_FOUND` | No such contact on that phone, or the phone has not shared contacts. Search, then use `contact_id` or `recipient`. |
 | 405 | `METHOD_NOT_ALLOWED` | Use POST, including for reads. |
 | 409 | `CONVERSATIONS_CHANGED` | Restart the conversation listing without a cursor. |
 | 409 | `AMBIGUOUS_CONTACT`, `AMBIGUOUS_NUMBER` | Several contacts share the name, or the contact has several numbers. Use `contact_id` or `contact_number`; never pick for the user. |
 | 409 | `DEVICE_OFFLINE`, `SENDING_PAUSED`, `SIM_UNAVAILABLE` | Check the phone connection, remote sending switch and SIM. Do not silently queue or change SIM. |
+| 409 | `CONTACT_EDITS_DISABLED` | Ask the user to turn on Allow contact edits in the Android app. |
+| 409 | `CONTACT_EXISTS` | The phone already has a contact with that name. Update it, or confirm with the user before adding a duplicate. |
 | 409 | `IDEMPOTENCY_CONFLICT`, `TOO_LATE` | Reconcile the original send or check status; cancellation may no longer be possible. |
 | 413 | `REQUEST_TOO_LARGE` | Keep the body within 256 KiB. |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Use uncompressed UTF-8 JSON with the correct content type. |
-| 429 | `RATE_LIMITED` | The per-app or user hourly send budget is exhausted. |
+| 429 | `RATE_LIMITED` | The per-app or user hourly send budget, or the hourly contact edit budget, is exhausted. |
 | 503 | `UNAVAILABLE` | Gateway storage or authentication unavailable. Reconcile pending sends before taking further action. |

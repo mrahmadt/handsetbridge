@@ -30,6 +30,7 @@ interface DevicePermissions {
     fun canSendSms(): Boolean
     fun canReadPhoneState(): Boolean
     fun canReadContacts(): Boolean
+    fun canWriteContacts(): Boolean
 }
 
 fun interface FrameSink {

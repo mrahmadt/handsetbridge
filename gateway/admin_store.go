@@ -35,6 +35,7 @@ type overview struct {
 	Apps         []appPolicy               `json:"apps"`
 	Webhooks     map[string]webhookSummary `json:"webhooks"`
 	Events       []adminEvent              `json:"events"`
+	ContactEdits []ContactEditAudit        `json:"contact_edits"`
 	Origin       string                    `json:"origin"`
 	MaxPerHour   int                       `json:"max_per_hour"`
 	PendingCodes int                       `json:"pending_codes"`
@@ -50,7 +51,9 @@ func (a *Admin) overview(ctx context.Context) (overview, error) {
 	out.MaxPerHour = a.hub.cfg.maxSendsPerHour
 	out.LastSeen = make(map[string]string)
 	for i := range phones {
-		phones[i].Online = phones[i].SyncState != "revoked" && a.hub.online(ownerID, phones[i].DeviceID)
+		if phones[i].SyncState != "revoked" {
+			phones[i].Online, phones[i].ContactEditsEnabled = a.hub.contactEditState(ownerID, phones[i].DeviceID)
+		}
 	}
 	out.Phones = phones
 	a.v.mu.Lock()
@@ -112,6 +115,9 @@ func (a *Admin) overview(ctx context.Context) (overview, error) {
 	if err != nil {
 		return out, err
 	}
+	if out.ContactEdits, err = listContactEditsLocked(ctx, a.v.conn, ownerID); err != nil {
+		return out, err
+	}
 	rows, err = a.v.conn.QueryContext(ctx, `SELECT at,action,target FROM vault.admin_events
 		WHERE user_id=? ORDER BY id DESC LIMIT 200`, ownerID)
 	if err != nil {
@@ -160,13 +166,16 @@ func (a *Admin) saveApp(ctx context.Context, app appPolicy) (string, error) {
 	}
 	grants := map[string]bool{}
 	for _, g := range app.Grants {
-		if grants[g] || (g != "metadata" && g != "bodies" && g != "send" && g != "contacts") {
+		if grants[g] || !slices.Contains(apiKeyGrants, g) {
 			return "", adminProblem("Invalid permissions.")
 		}
 		grants[g] = true
 	}
 	if len(grants) == 0 || (grants["bodies"] && !grants["metadata"]) {
 		return "", adminProblem("Select permissions. Message content also requires metadata.")
+	}
+	if grants["contacts_write"] && !grants["contacts"] {
+		return "", adminProblem("Editing contacts also requires reading contacts.")
 	}
 	if app.MaxPerHour < 0 || app.MaxPerHour > a.hub.cfg.maxSendsPerHour || (!grants["send"] && app.MaxPerHour != 0) {
 		return "", adminProblem("The app limit must be within the gateway send budget.")

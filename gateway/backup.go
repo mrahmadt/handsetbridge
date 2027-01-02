@@ -274,6 +274,9 @@ func (v *Vault) reconcileRestoredAuthority(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := settleContactEditsTx(ctx, tx, "restored snapshot; outcome cannot be inferred", now, ""); err != nil {
+		return err
+	}
 	for _, query := range []string{
 		"DELETE FROM vault.admin",
 		"UPDATE vault.api_keys SET revoked=1",

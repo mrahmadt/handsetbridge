@@ -8,7 +8,8 @@ Transport and invariants come from `docs/phase-1/architecture.md`; this file
 pins the exact wire format. Where they disagree, this file wins for v1.
 
 **Scope:** v1 carries SMS only, plus an optional, read-only
-[contact snapshot](#contactssnapshot) the user explicitly enables on the phone.
+[contact snapshot](#contactssnapshot) the user explicitly enables on the phone,
+and optional [contact edits](#contact-edits) the user separately allows.
 
 ## Transport
 
@@ -194,7 +195,7 @@ records it and will not redeliver that command.
  "window_start":"2026-09-24T04:00:00Z",
  "sims":[{"key":"<same key>","sim_id":"sim_<hex>","epoch":1,"slot":0}],
  "limits":{"max_sends_per_hour":60},
- "features":{"contacts":{"digest":"<64 hex, or empty>"}}}
+ "features":{"contacts":{"digest":"<64 hex, or empty>"},"contact_edits":{}}}
 ```
 
 - `features.contacts` is present only on gateways that accept
@@ -202,6 +203,9 @@ records it and will not redeliver that command.
   frames to a gateway whose `hello_ack` lacks it (an older gateway would close
   the socket with 1008). `digest` is the opaque digest the gateway currently
   holds for this phone's contacts (empty when it holds none).
+- `features.contact_edits` (an empty object) is present only on gateways that
+  accept [contact edits](#contact-edits). The same rule applies: no
+  `contacts.settings` or `contact.edit.result` frames without it.
 
 - `ack` = last committed `seq`; the phone resumes at `ack + 1` and drops outbox
   rows ≤ `ack`.
@@ -287,10 +291,127 @@ once per snapshot and is never a reason to resend.
 {"v":1,"type":"error","code":"STREAM_MISMATCH","message":"…","command_id":"<uuid, optional>"}
 ```
 
+`command_id` is set for a rejected `command.report`, and `edit_id` (instead)
+for a rejected [`contact.edit.result`](#contacteditresult-phone--gateway).
+
 Fatal errors (`STREAM_MISMATCH`, `INVALID_FRAME`, `SEQUENCE_GAP`,
 `DEVICE_REVOKED`) are followed by close 1008. A rejected `command.report`
 (`INVALID_REPORT`) is **not** fatal; the phone marks the report dead-lettered
 and surfaces it in the UI.
+
+## Contact edits
+
+Optional, on top of [contact sharing](#contactssnapshot). The user turns on
+**Allow contact edits** on the phone, which needs Share contacts on and
+Android's `WRITE_CONTACTS`. An app whose key has the `contacts_write` grant can
+then change a shared contact or add a new one. **Contacts are never deleted.**
+A phone uses these frames only with a gateway whose `hello_ack` has
+`features.contact_edits`. The gateway sends `contact.edit` only on a connection
+where the phone has sent `contacts.settings`, which proves the phone
+understands it.
+
+### `contacts.settings` (phone → gateway)
+
+```json
+{"v":1,"type":"contacts.settings","edits_enabled":true}
+```
+
+- Sent right after `hello_ack` when `features.contact_edits` is present, and
+  again whenever the value changes.
+- `edits_enabled` is true only while Share contacts and Allow contact edits are
+  both on and `READ_CONTACTS` and `WRITE_CONTACTS` are granted.
+- The gateway keeps the value for this connection only. A new connection has
+  edits disabled until the phone sends this frame.
+- The first `contacts.settings` on a connection (either value) makes the
+  gateway re-send, oldest first, every `contact.edit` of this phone that is
+  still `dispatched` (no result yet), even past its `expires_at`.
+
+### `contact.edit` (gateway → phone)
+
+```json
+{"v":1,"type":"contact.edit","edit_id":"<uuid>","kind":"update","client_name":"Claude",
+ "contact_key":"c123","expires_at":"2026-12-23T04:02:00Z",
+ "set":{"family_name":"Smith","job_title":"CTO"},
+ "base":{"family_name":"Smyth","job_title":""},
+ "add_numbers":[{"number":"+966561234567","label":"mobile"}],
+ "remove_numbers":["0500000000"],
+ "add_emails":[{"address":"john@example.com","label":"work"}],
+ "remove_emails":["old@example.com"]}
+```
+
+- `kind` is `update` or `create`. `client_name` (1–64 characters) names the
+  app for the phone's edit list. `expires_at` is 2 minutes after creation.
+- `set` may contain `given_name`, `family_name`, `nickname`, `organization` and
+  `job_title` (length limits as in snapshots). An empty string clears a field;
+  absent keys are unchanged. `set` and the four arrays may be omitted when
+  empty, but every edit changes something.
+- `update`: `contact_key` is the snapshot key. `base` has exactly the keys of
+  `set`, holding the values from the gateway's copy of the contact.
+  `remove_numbers` and `remove_emails` hold values as the gateway's copy has them.
+- `create`: no `contact_key`, `base`, `remove_numbers` or `remove_emails`; `set`
+  has a non-empty `given_name`, `family_name` or `organization`, and there is at
+  least one number or email.
+- Labels are `mobile`, `home`, `work`, `other` or a custom label (≤ 64
+  characters). A number is ≤ 64 characters with at least 3 digits; an email
+  address is ≤ 320 characters and contains `@`. At most 10 entries per array.
+
+Phone-side handling, in this order, each step durable before the next:
+
+1. If the `edit_id` is already stored, re-send its result if it has one and
+   otherwise ignore the frame. Else persist the edit.
+2. Check, reporting `expired` (past `expires_at` on the server-corrected clock)
+   or `failed` with the reason code: `edits_disabled` (edits are not enabled
+   now), `permission_denied`, `not_found` (no contact with that key),
+   `conflict` (a `base` value differs from the phone's value after snapshot
+   normalisation, or a value to remove is not on the contact), `read_only` (the
+   change needs a raw contact that only a read-only account such as WhatsApp
+   holds) or `invalid` (the result would break a snapshot rule, such as a
+   blank name or more than 20 numbers).
+3. Commit an attempt marker, then apply every change in one
+   `ContentResolver.applyBatch`:
+   - Change only writable raw contacts: device-local ones, or accounts whose
+     contacts sync adapter supports uploading. `set` fields go to the contact's
+     name raw contact when writable, else to its first writable raw contact.
+     When that raw contact has no row of the field's kind but the row the
+     contact shows is writable, that row is changed instead; otherwise the
+     data row is inserted.
+   - `remove_*` delete the matching rows (numbers match like the gateway's
+     number matching, emails case-insensitively) from writable raw contacts.
+   - `add_*` skip values the contact already has and otherwise insert rows,
+     mapping labels to Android types (custom labels as `TYPE_CUSTOM`).
+   - `create` inserts a raw contact and its rows in the account the user chose
+     for new contacts (default: the first writable Google account, else this
+     phone only).
+4. Persist the result, report it, and send a contacts snapshot at once (not
+   debounced) so the gateway's copy shows the change.
+
+After a restart with an attempt marker but no stored result, the phone reports
+`outcome-unknown` with reason `restart_after_attempt` and never re-applies.
+
+### `contact.edit.result` (phone → gateway)
+
+```json
+{"v":1,"type":"contact.edit.result","edit_id":"<uuid>","state":"applied","contact_key":"c123","reason":""}
+```
+
+- `state` ∈ `applied`, `failed`, `expired`, `outcome-unknown`. `reason`
+  (≤ 200 characters) starts with a code above unless `applied`.
+  `contact_key` is required for `applied` (the changed or new contact) and
+  empty otherwise.
+- The phone re-sends it unchanged after every reconnect until `contact.edit.ack`.
+  The gateway accepts a repeat of the recorded result, and a result that
+  refines `outcome-unknown`. It answers anything else, including an unknown
+  `edit_id`, with the non-fatal `error` `INVALID_REPORT`; the phone then stops
+  re-sending that result.
+
+### `contact.edit.ack` (gateway → phone)
+
+```json
+{"v":1,"type":"contact.edit.ack","edit_id":"<uuid>","state":"applied"}
+```
+
+Confirms the result was committed; `state` is the gateway's current state for
+the edit. The phone stops re-sending the result.
 
 ## Pairing changes (`POST /phone/pair`)
 
@@ -338,5 +459,5 @@ state transitions. No phone frames or permissions are added. An `ack` or
 
 MMS/RCS, OAuth, multi-user admin UI, message edit/delete mirroring,
 read-state updates after first upload, FCM, ICCID/IMSI, messaging apps
-such as WhatsApp, and editing or creating contacts (contact sync is one-way,
-phone to gateway).
+such as WhatsApp, and deleting contacts (edits can change or add contacts,
+never remove one).

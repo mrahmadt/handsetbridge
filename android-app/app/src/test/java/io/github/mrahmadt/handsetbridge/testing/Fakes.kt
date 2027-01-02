@@ -2,11 +2,20 @@ package io.github.mrahmadt.handsetbridge.testing
 
 import io.github.mrahmadt.handsetbridge.data.BridgeStore
 import io.github.mrahmadt.handsetbridge.data.CommandRow
+import io.github.mrahmadt.handsetbridge.data.ContactEditRow
+import io.github.mrahmadt.handsetbridge.data.EditPhase
 import io.github.mrahmadt.handsetbridge.data.MetaEntry
 import io.github.mrahmadt.handsetbridge.data.OutboxRow
 import io.github.mrahmadt.handsetbridge.data.SendLogRow
 import io.github.mrahmadt.handsetbridge.data.StoreTx
 import io.github.mrahmadt.handsetbridge.data.SyncedSource
+import io.github.mrahmadt.handsetbridge.edits.ApplyOutcome
+import io.github.mrahmadt.handsetbridge.edits.ContactAccount
+import io.github.mrahmadt.handsetbridge.edits.ContactEditPlan
+import io.github.mrahmadt.handsetbridge.edits.ContactEditPolicy
+import io.github.mrahmadt.handsetbridge.edits.ContactEditor
+import io.github.mrahmadt.handsetbridge.edits.ContactModel
+import io.github.mrahmadt.handsetbridge.edits.NewContactAccounts
 import io.github.mrahmadt.handsetbridge.net.Clock
 import io.github.mrahmadt.handsetbridge.protocol.SimInfo
 import io.github.mrahmadt.handsetbridge.protocol.SourceChannel
@@ -39,6 +48,7 @@ class InMemoryStore : BridgeStore, StoreTx {
     private var commands = LinkedHashMap<String, CommandRow>()
     private var sendLog = listOf<SendLogRow>()
     private var nextLogId = 1L
+    private var contactEdits = LinkedHashMap<String, ContactEditRow>()
 
     private val changeSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val changes: SharedFlow<Unit> = changeSignal
@@ -53,6 +63,7 @@ class InMemoryStore : BridgeStore, StoreTx {
         val savedCommands = LinkedHashMap(commands)
         val savedLog = sendLog
         val savedLogId = nextLogId
+        val savedEdits = LinkedHashMap(contactEdits)
         try {
             val result = block()
             committedTransactions++
@@ -65,6 +76,7 @@ class InMemoryStore : BridgeStore, StoreTx {
             commands = savedCommands
             sendLog = savedLog
             nextLogId = savedLogId
+            contactEdits = savedEdits
             throw error
         }
     }
@@ -77,6 +89,7 @@ class InMemoryStore : BridgeStore, StoreTx {
         sources = emptyMap()
         commands = LinkedHashMap()
         sendLog = emptyList()
+        contactEdits = LinkedHashMap()
     }
 
     override suspend fun getMeta(key: String): String? = meta[key]
@@ -166,6 +179,37 @@ class InMemoryStore : BridgeStore, StoreTx {
         sendLog = sendLog.filter { it.atMs >= beforeMs }
     }
 
+    /** Thrown once by the next write of a finished contact edit, like a full disk when saving a result. */
+    var failNextEditResult: RuntimeException? = null
+
+    override suspend fun getContactEdit(editId: String): ContactEditRow? = contactEdits[editId]
+    override suspend fun upsertContactEdit(row: ContactEditRow) {
+        if (row.phase == EditPhase.FINAL) {
+            failNextEditResult?.let {
+                failNextEditResult = null
+                throw it
+            }
+        }
+        contactEdits[row.editId] = row
+    }
+
+    override suspend fun contactEditsInPhase(phase: String): List<ContactEditRow> =
+        contactEdits.values.filter { it.phase == phase }.sortedBy { it.receivedAtMs }
+
+    override suspend fun contactEditsToReport(): List<ContactEditRow> =
+        contactEdits.values.filter { it.state != null && !it.acked && !it.deadLetter }.sortedBy { it.receivedAtMs }
+
+    override suspend fun recentContactEdits(limit: Int): List<ContactEditRow> =
+        contactEdits.values.sortedByDescending { it.receivedAtMs }.take(limit)
+
+    override suspend fun pruneContactEdits(keep: Int) {
+        val newest = recentContactEdits(keep).map { it.editId }.toSet()
+        contactEdits.values.removeAll { (it.acked || it.deadLetter) && it.editId !in newest }
+    }
+
+    fun contactEdit(id: String): ContactEditRow? = contactEdits[id]
+    fun contactEditRows(): List<ContactEditRow> = contactEdits.values.toList()
+
     fun commandRows(): List<CommandRow> = commands.values.toList()
     fun command(id: String): CommandRow? = commands[id]
     fun sendLogCount(): Int = sendLog.size
@@ -234,10 +278,14 @@ class FakePolicy(
     var sending: Boolean = true,
     var limit: Int = 30,
     var shareContacts: Boolean = false,
-) : SendPolicy, ContactsPolicy {
+    var allowContactEdits: Boolean = false,
+    var newContactAccount: ContactAccount? = null,
+) : SendPolicy, ContactsPolicy, ContactEditPolicy {
     override fun allowRemoteSending(): Boolean = sending
     override fun hourlyLimit(): Int = limit
     override fun shareContacts(): Boolean = shareContacts
+    override fun allowContactEdits(): Boolean = allowContactEdits
+    override fun newContactAccount(): ContactAccount? = newContactAccount
 }
 
 class FakePermissions(
@@ -245,11 +293,47 @@ class FakePermissions(
     var sendSms: Boolean = true,
     var readPhoneState: Boolean = true,
     var readContacts: Boolean = true,
+    var writeContacts: Boolean = true,
 ) : DevicePermissions {
     override fun canReadSms(): Boolean = readSms
     override fun canSendSms(): Boolean = sendSms
     override fun canReadPhoneState(): Boolean = readPhoneState
     override fun canReadContacts(): Boolean = readContacts
+    override fun canWriteContacts(): Boolean = writeContacts
+}
+
+/**
+ * A contacts provider for edits: [contacts] by `Contacts._ID`. [apply] records each plan and, unless
+ * told to fail, reports the contact key the real provider would ([newContactId] for a create).
+ */
+class FakeContactEditor(
+    val contacts: MutableMap<Long, ContactModel> = mutableMapOf(),
+    var accounts: List<ContactAccount> = listOf(NewContactAccounts.LOCAL),
+) : ContactEditor {
+    val applied = mutableListOf<ContactEditPlan>()
+    var reads = 0
+        private set
+    var outcome: ((ContactEditPlan) -> ApplyOutcome)? = null
+    var readFailure: RuntimeException? = null
+
+    /** Runs when the batch is handed to the provider, before it is recorded. */
+    var onApply: (() -> Unit)? = null
+    var newContactId = 900L
+
+    override suspend fun readContact(contactId: Long): ContactModel? {
+        reads++
+        readFailure?.let { throw it }
+        return contacts[contactId]
+    }
+
+    override suspend fun writableAccounts(): List<ContactAccount> = accounts
+
+    override suspend fun apply(plan: ContactEditPlan): ApplyOutcome {
+        onApply?.invoke()
+        applied += plan
+        outcome?.let { return it(plan) }
+        return ApplyOutcome.Applied("c${if (plan.contactId > 0) plan.contactId else newContactId}")
+    }
 }
 
 /** The phone's address book as a mutable list; [reads] counts provider queries. */

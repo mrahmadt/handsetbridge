@@ -13,6 +13,7 @@ class AndroidDevicePermissions(private val context: Context) : DevicePermissions
     override fun canSendSms(): Boolean = granted(Manifest.permission.SEND_SMS)
     override fun canReadPhoneState(): Boolean = granted(Manifest.permission.READ_PHONE_STATE)
     override fun canReadContacts(): Boolean = granted(Manifest.permission.READ_CONTACTS)
+    override fun canWriteContacts(): Boolean = granted(Manifest.permission.WRITE_CONTACTS)
 
     fun canPostNotifications(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS)

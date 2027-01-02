@@ -195,6 +195,9 @@ func TestVaultMigratesVersionSixLedgerAndEnablesOnlineSends(t *testing.T) {
 		name IN ('contacts', 'contact_numbers', 'contact_emails', 'contact_syncs')`); tables != 4 {
 		t.Fatalf("migration created %d of the 4 contact tables", tables)
 	}
+	if queryInt(t, vault, `SELECT count(*) FROM vault.sqlite_master WHERE type='table' AND name='contact_edits'`) != 1 {
+		t.Fatal("migration did not create the contact_edits table")
+	}
 	if rows := foreignKeyViolations(t, vault); rows != 0 {
 		t.Fatalf("migration left %d dangling foreign keys", rows)
 	}

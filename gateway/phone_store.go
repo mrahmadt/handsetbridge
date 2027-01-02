@@ -229,7 +229,8 @@ func (v *Vault) backlog(ctx context.Context, phone DevicePrincipal) (deviceBackl
 
 // RevokeDevice permanently disables a device credential. Commands the phone
 // can no longer confirm are settled honestly: undispatched ones are cancelled
-// and dispatched ones become outcome-unknown.
+// and dispatched ones, like contact edits awaiting a result, become
+// outcome-unknown.
 func (v *Vault) RevokeDevice(ctx context.Context, userID, deviceID string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -284,6 +285,10 @@ func (v *Vault) RevokeDevice(ctx context.Context, userID, deviceID string) error
 			WHERE command_id=?`, item.id); err != nil {
 			return err
 		}
+	}
+	if err := settleContactEditsTx(ctx, tx, "device revoked; outcome not confirmed", now,
+		` AND user_id=? AND device_id=?`, userID, deviceID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

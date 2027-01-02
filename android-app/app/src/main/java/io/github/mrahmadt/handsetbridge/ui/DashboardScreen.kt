@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +39,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -67,6 +70,8 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrahmadt.handsetbridge.R
 import io.github.mrahmadt.handsetbridge.app.BridgeSettings
+import io.github.mrahmadt.handsetbridge.edits.ContactAccount
+import io.github.mrahmadt.handsetbridge.edits.NewContactAccounts
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
 import io.github.mrahmadt.handsetbridge.net.LocalNetwork
 import io.github.mrahmadt.handsetbridge.sync.GatewayContacts
@@ -100,6 +105,8 @@ private data class PermissionSpec(
 @Composable
 fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifier: Modifier = Modifier) {
     val state by viewModel.dashboard.collectAsStateWithLifecycle()
+    val accounts by viewModel.contactAccounts.collectAsStateWithLifecycle()
+    val newContactAccount = NewContactAccounts.choose(accounts, state.settings.newContactAccount)
     val context = LocalContext.current
     val activity = LocalActivity.current
 
@@ -110,12 +117,19 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
     var confirmSending by remember { mutableStateOf(false) }
     var confirmContacts by remember { mutableStateOf(false) }
     var pendingShareContacts by rememberSaveable { mutableStateOf(false) }
+    var confirmEdits by remember { mutableStateOf(false) }
+    var pendingAllowEdits by rememberSaveable { mutableStateOf(false) }
+    var pickAccount by remember { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (pendingShareContacts) {
             pendingShareContacts = false
             viewModel.onPermissionResult(Manifest.permission.READ_CONTACTS)
             viewModel.onShareContactsPermission(granted)
+        } else if (pendingAllowEdits) {
+            pendingAllowEdits = false
+            viewModel.onPermissionResult(Manifest.permission.WRITE_CONTACTS)
+            viewModel.onAllowContactEditsPermission(granted)
         } else {
             pendingPermission?.let(viewModel::onPermissionResult)
         }
@@ -124,6 +138,7 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
 
     val specs = remember(state.grants) { permissionSpecs(state.grants) }
     val contactsSpec = specs.first { it.permission == Manifest.permission.READ_CONTACTS }
+    val editsSpec = specs.first { it.permission == Manifest.permission.WRITE_CONTACTS }
 
     LaunchedEffect(Unit) {
         // Android hides the foreground-service notification until this is granted, so ask once up front.
@@ -197,8 +212,19 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
             SectionHeader("Contacts")
             ContactsSection(
                 state = state,
+                newContactAccount = newContactAccount,
                 onToggle = { enable -> if (enable) confirmContacts = true else viewModel.setShareContacts(false) },
+                onToggleEdits = { enable -> if (enable) confirmEdits = true else viewModel.setAllowContactEdits(false) },
+                onPickAccount = {
+                    viewModel.refreshState()
+                    pickAccount = true
+                },
             )
+
+            if (state.settings.allowContactEdits || state.contactEdits.isNotEmpty()) {
+                SectionHeader("Recent contact edits")
+                RecentContactEdits(state)
+            }
 
             SectionHeader("Recent sends")
             RecentSends(state)
@@ -279,8 +305,8 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
             text = {
                 Text(
                     "HandsetBridge will upload the names, phone numbers, emails and organizations in your contacts " +
-                        "and keep them up to date. Notes, photos and addresses are never sent, and your contacts on " +
-                        "this phone are never changed. Turn this off at any time to remove the copy from your gateway.",
+                        "and keep them up to date. Notes, photos and addresses are never sent. Sharing alone never " +
+                        "changes your contacts on this phone. Turn this off at any time to remove the copy from your gateway.",
                 )
             },
             confirmButton = {
@@ -298,6 +324,60 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 }) { Text("Share contacts") }
             },
             dismissButton = { TextButton(onClick = { confirmContacts = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmEdits) {
+        AlertDialog(
+            onDismissRequest = { confirmEdits = false },
+            title = { Text("Allow contact edits?") },
+            text = {
+                Text(
+                    "Apps you allowed on your gateway will be able to change names, phone numbers and emails in your " +
+                        "contacts and add new contacts. Changes are made right away, without asking each time. " +
+                        "Contacts are never deleted. Every edit is listed here, and you can turn this off at any time.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmEdits = false
+                    val spec = editsSpec
+                    when {
+                        state.grants.writeContacts -> viewModel.setAllowContactEdits(true)
+                        permanentlyDenied(spec) -> rationale = spec
+                        else -> {
+                            pendingAllowEdits = true
+                            proceed(spec)
+                        }
+                    }
+                }) { Text("Allow edits") }
+            },
+            dismissButton = { TextButton(onClick = { confirmEdits = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickAccount) {
+        AlertDialog(
+            onDismissRequest = { pickAccount = false },
+            title = { Text("Save new contacts to") },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    accounts.forEach { account ->
+                        val selected = account == newContactAccount
+                        ListItem(
+                            leadingContent = { RadioButton(selected = selected, onClick = null) },
+                            headlineContent = { Text(accountLabel(account)) },
+                            supportingContent = accountHint(account)?.let { hint -> { Text(hint) } },
+                            colors = transparentItem(),
+                            modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) {
+                                pickAccount = false
+                                viewModel.setNewContactAccount(account)
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickAccount = false }) { Text("Close") } },
         )
     }
 
@@ -365,9 +445,19 @@ private fun permissionSpecs(grants: Grants): List<PermissionSpec> = buildList {
             Manifest.permission.READ_CONTACTS, Need.RUNTIME, "Contacts",
             "Needed only when Share contacts is on.",
             "This lets HandsetBridge read the names, phone numbers, emails and organizations in your contacts so it " +
-                "can share them with your gateway. It is used only while Share contacts is switched on. It never " +
-                "changes your contacts and never reads notes, photos or addresses.",
+                "can share them with your gateway. It is used only while Share contacts is switched on. Reading " +
+                "never changes your contacts, and notes, photos and addresses are never read.",
             grants.readContacts,
+        ),
+    )
+    add(
+        PermissionSpec(
+            Manifest.permission.WRITE_CONTACTS, Need.RUNTIME, "Change contacts",
+            "Needed only when Allow contact edits is on.",
+            "This lets HandsetBridge make the contact changes that apps on your gateway ask for: names, phone " +
+                "numbers, emails and new contacts. It is used only while Allow contact edits is switched on, every " +
+                "edit is listed in the app, and contacts are never deleted.",
+            grants.writeContacts,
         ),
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -629,7 +719,13 @@ private fun SendingSection(state: DashboardState, onToggle: (Boolean) -> Unit, o
 }
 
 @Composable
-private fun ContactsSection(state: DashboardState, onToggle: (Boolean) -> Unit) {
+private fun ContactsSection(
+    state: DashboardState,
+    newContactAccount: ContactAccount,
+    onToggle: (Boolean) -> Unit,
+    onToggleEdits: (Boolean) -> Unit,
+    onPickAccount: () -> Unit,
+) {
     val enabled = state.settings.shareContacts
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -641,9 +737,9 @@ private fun ContactsSection(state: DashboardState, onToggle: (Boolean) -> Unit) 
     ) {
         Text(
             "Shares names, phone numbers, emails and organizations so your gateway can show who a number belongs " +
-                "to. Notes, photos and addresses are never shared, and your contacts are read-only here. Apps " +
-                "connected to your gateway see them only if you grant them the Contacts permission in the portal. " +
-                "Turning this off removes the copy from your gateway.",
+                "to. Notes, photos and addresses are never shared. Apps connected to your gateway see them only if " +
+                "you grant them the Contacts permission in the portal. Your contacts change only if you also turn " +
+                "on Allow contact edits. Turning sharing off removes the copy from your gateway.",
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(12.dp),
         )
@@ -655,6 +751,78 @@ private fun ContactsSection(state: DashboardState, onToggle: (Boolean) -> Unit) 
         colors = transparentItem(),
         modifier = Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle),
     )
+    val edits = enabled && state.settings.allowContactEdits
+    ListItem(
+        headlineContent = { Text("Allow contact edits") },
+        supportingContent = { Text(editsStatusLine(state)) },
+        trailingContent = { Switch(checked = edits, onCheckedChange = null, enabled = enabled) },
+        colors = transparentItem(),
+        modifier = Modifier.toggleable(value = edits, enabled = enabled, role = Role.Switch, onValueChange = onToggleEdits),
+    )
+    if (edits) {
+        ListItem(
+            headlineContent = { Text("New contacts are saved to") },
+            supportingContent = { Text(accountLabel(newContactAccount)) },
+            trailingContent = { TextButton(onClick = onPickAccount) { Text("Change") } },
+            colors = transparentItem(),
+        )
+    }
+}
+
+private fun editsStatusLine(state: DashboardState): String = when {
+    !state.settings.shareContacts -> "Off. Turn on Share contacts first."
+    !state.settings.allowContactEdits -> "Off. Apps cannot change your contacts."
+    !state.grants.readContacts || !state.grants.writeContacts ->
+        "Permission needed. Allow Contacts and Change contacts under Permissions above, or edits stay off."
+    state.connection.phase != ConnectionPhase.ONLINE -> "On. Edits arrive when the phone is connected."
+    state.contacts.gateway != GatewayContacts.UNKNOWN && !state.contacts.editsSupported ->
+        "Gateway update needed. Your gateway does not support contact edits yet."
+    else -> "On. Apps you allowed can change and add contacts. Contacts are never deleted."
+}
+
+private fun accountHint(account: ContactAccount): String? = when {
+    account.local -> "Not backed up to an online account."
+    account.type == ContactAccount.GOOGLE_TYPE -> "Google account"
+    else -> account.type
+}
+
+@Composable
+private fun RecentContactEdits(state: DashboardState) {
+    if (state.contactEdits.isEmpty()) {
+        ListItem(
+            headlineContent = { Text("No contact edits yet") },
+            supportingContent = {
+                Text("Changes apps make to your contacts appear here. Phone numbers and emails are never shown.")
+            },
+            colors = transparentItem(),
+        )
+        return
+    }
+    val now = System.currentTimeMillis()
+    state.contactEdits.forEachIndexed { index, item ->
+        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        ListItem(
+            overlineContent = { Text(item.client) },
+            headlineContent = { Text(item.title) },
+            supportingContent = {
+                Column {
+                    Text(item.summary.replaceFirstChar { it.uppercase() })
+                    Text(
+                        item.label,
+                        color = if (item.tone == ActivityTone.PROBLEM) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    )
+                }
+            },
+            trailingContent = {
+                Text(
+                    DateUtils.getRelativeTimeSpanString(item.atMs, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = transparentItem(),
+        )
+    }
 }
 
 private fun contactsStatusLine(state: DashboardState): String {

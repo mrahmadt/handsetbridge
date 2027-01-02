@@ -48,6 +48,19 @@ interface StoreTx {
     suspend fun insertSendLog(row: SendLogRow)
     suspend fun countSendLogSince(sinceMs: Long): Int
     suspend fun deleteSendLogBefore(beforeMs: Long)
+
+    suspend fun getContactEdit(editId: String): ContactEditRow?
+    suspend fun upsertContactEdit(row: ContactEditRow)
+    suspend fun contactEditsInPhase(phase: String): List<ContactEditRow>
+
+    /** Edits with a result the gateway has neither confirmed nor refused, oldest first. */
+    suspend fun contactEditsToReport(): List<ContactEditRow>
+
+    /** Newest first. */
+    suspend fun recentContactEdits(limit: Int): List<ContactEditRow>
+
+    /** Deletes confirmed or refused edits beyond the newest [keep]; edits still being handled stay. */
+    suspend fun pruneContactEdits(keep: Int)
 }
 
 interface BridgeStore {

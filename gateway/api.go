@@ -173,7 +173,10 @@ func operationError(err error) (int, string) {
 	case errors.Is(err, errAmbiguousNumber):
 		return http.StatusConflict, errAmbiguousNumber.Error()
 	}
-	for _, conflict := range []error{errDeviceOffline, errSendingPaused, errSIMUnavailable, errIdempotencyConflict, errTooLate} {
+	for _, conflict := range []error{
+		errDeviceOffline, errSendingPaused, errSIMUnavailable, errIdempotencyConflict, errTooLate,
+		errContactEditsDisabled, errContactExists,
+	} {
 		if errors.Is(err, conflict) {
 			return http.StatusConflict, conflict.Error()
 		}

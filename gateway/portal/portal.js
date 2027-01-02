@@ -158,7 +158,7 @@ const time = raw => raw ? new Date(raw).toLocaleString(undefined, {dateStyle: "m
 const active = app => !app.revoked && (!app.expires_at || Date.parse(app.expires_at) > Date.now());
 const eligible = phone => !["restore-required", "revoked"].includes(phone.sync_state);
 const simName = sim => [sim.display_name || sim.carrier || "SIM", sim.slot >= 0 ? `slot ${sim.slot + 1}` : "", sim.active ? "" : "inactive"].filter(Boolean).join(" · ");
-const grants = {metadata: "Metadata", bodies: "Read content", send: "Send", contacts: "Contacts"};
+const grants = {metadata: "Metadata", bodies: "Read content", send: "Send", contacts: "Contacts", contacts_write: "Edit contacts"};
 const permissions = app => app.grants.map(g => grants[g]).join(", ") || "None";
 const appsFor = phone => state.apps.filter(app => active(app) && (app.all_phones || app.scope?.some(t => t.device_id === phone.device_id)));
 const status = (text, cls = "") => el("span", text, `state ${cls}`);
@@ -256,7 +256,8 @@ function phoneRecord(phone) {
   const sims = phone.sims || [];
   const detail = group("detail", facts([
     ["Device ID", el("code", phone.device_id)], ["Android app", phone.app_version || "Not reported"],
-    ["Sync state", phone.sync_state], ["Last sync", time(phone.last_sync_at)]
+    ["Sync state", phone.sync_state], ["Last sync", time(phone.last_sync_at)],
+    ["Contact edits", !phone.online ? "Unknown while offline" : phone.contact_edits_enabled ? "Allowed on the phone" : "Off on the phone"]
   ]), el("h3", "SIM inventory"));
   if (!sims.length) detail.append(el("p", "No SIM reported. Check the SIM permission on the phone."));
   for (const sim of sims) {
@@ -324,6 +325,12 @@ function editApp(app, selected) {
   const bodies = checkbox(actions, "Read and search message content", app?.grants.includes("bodies"));
   const send = checkbox(actions, "Request sends and track their status", app?.grants.includes("send"));
   const contacts = checkbox(actions, "Read contacts shared from the phone, show names on messages, and send by contact name", app?.grants.includes("contacts"));
+  const contactsWrite = checkbox(actions, "Change contacts and add new ones (never delete). The phone must also allow contact edits", app?.grants.includes("contacts_write"));
+  contacts.onchange = () => {
+    contactsWrite.disabled = !contacts.checked;
+    if (!contacts.checked) contactsWrite.checked = false;
+  };
+  contacts.onchange();
   const targets = el("fieldset");
   targets.append(el("legend", "Phone access"));
   const all = checkbox(targets, "All current and future phones and SIMs", app?.all_phones);
@@ -374,7 +381,7 @@ function editApp(app, selected) {
     if (!all.checked && !scope.length) throw new Error("Select at least one phone or SIM.");
     const result = await call("save-app", {
       key_id: app?.key_id || "", name: name.value, scope, all_phones: all.checked,
-      grants: [meta.checked && "metadata", bodies.checked && "bodies", send.checked && "send", contacts.checked && "contacts"].filter(Boolean),
+      grants: [meta.checked && "metadata", bodies.checked && "bodies", send.checked && "send", contacts.checked && "contacts", contactsWrite.checked && "contacts_write"].filter(Boolean),
       expires_at: expiry.value === originalExpiry ? app?.expires_at || "" : expiry.value ? new Date(expiry.value).toISOString() : "",
       max_per_hour: send.checked ? Number(cap.value) : 0
     });
@@ -517,13 +524,48 @@ function appsPage() {
   }
   view.append(panel);
 }
+const fieldNames = {given_name: "First name", family_name: "Last name", nickname: "Nickname", organization: "Company", job_title: "Job title"};
+function editChanges(edit) {
+  const changes = edit.changes || {};
+  const parts = edit.kind === "create" ? ["New contact"] : [];
+  for (const [field, value] of Object.entries(changes.set || {})) {
+    if (edit.kind === "create") continue;
+    const before = changes.previous?.[field];
+    parts.push(value ? `${fieldNames[field]}: ${before ? `${before} → ` : ""}${value}` : `${fieldNames[field]} cleared`);
+  }
+  for (const number of changes.add_numbers || []) parts.push(`Added ${number.number}`);
+  for (const number of changes.remove_numbers || []) parts.push(`Removed ${number}`);
+  for (const email of changes.add_emails || []) parts.push(`Added ${email.address}`);
+  for (const email of changes.remove_emails || []) parts.push(`Removed ${email}`);
+  return parts.join(" · ");
+}
+const editStates = {
+  dispatched: ["Waiting for phone"], applied: ["Applied", "good"], failed: ["Failed", "warn"],
+  expired: ["Expired", "warn"], "outcome-unknown": ["Unconfirmed", "warn"]
+};
 function auditPage() {
-  view.append(group("title", intro("Audit log", "The 200 most recent management events. Times are shown in your local time zone."), button("Refresh", () => refresh())));
+  view.append(group("title", intro("Audit log", "The 200 most recent management events and contact edits. Times are shown in your local time zone."), button("Refresh", () => refresh())));
   const rows = list("audit", ["Time", "Event", "Device or key ID"]);
   for (const event of state.events || []) {
     rows.append(group("grid audit", el("span", time(event.at)), el("strong", event.action), el("code", event.target || "Gateway")));
   }
   view.append(rows);
+  const edits = state.contact_edits || [];
+  if (!edits.length) {
+    view.append(group("panel", el("h2", "Contact edits"), el("p", "No app has asked a phone to change its contacts.")));
+    return;
+  }
+  view.append(group("section", el("h2", "Contact edits"),
+    el("p", "The 200 most recent changes apps asked a phone to make to its contacts. Contacts are never deleted.")));
+  const editRows = list("edits", ["Time", "App", "Contact", "Change", "Result"]);
+  for (const edit of edits) {
+    const [label, tone] = editStates[edit.state] || [edit.state];
+    const result = group("", status(label, tone));
+    if (edit.reason) result.append(el("small", edit.reason));
+    editRows.append(group("grid edits", cell("Time", time(edit.created_at)), cell("App", edit.app),
+      cell("Contact", edit.contact_name), cell("Change", editChanges(edit)), result));
+  }
+  view.append(editRows);
 }
 function settingsPage() {
   const settings = el("form", "", "panel");

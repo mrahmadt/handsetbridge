@@ -18,6 +18,9 @@ import io.github.mrahmadt.handsetbridge.PairingRequest
 import io.github.mrahmadt.handsetbridge.app.BridgeApp
 import io.github.mrahmadt.handsetbridge.app.BridgeGraph
 import io.github.mrahmadt.handsetbridge.app.BridgeSettingsValues
+import io.github.mrahmadt.handsetbridge.edits.ContactAccount
+import io.github.mrahmadt.handsetbridge.edits.ContactEditExecutor
+import io.github.mrahmadt.handsetbridge.edits.NewContactAccounts
 import io.github.mrahmadt.handsetbridge.net.ConnectionStatus
 import io.github.mrahmadt.handsetbridge.net.LocalNetwork
 import io.github.mrahmadt.handsetbridge.net.Tick
@@ -59,6 +62,7 @@ data class Grants(
     val batteryExempt: Boolean = false,
     val localNetwork: Boolean = true,
     val readContacts: Boolean = false,
+    val writeContacts: Boolean = false,
 )
 
 data class DashboardState(
@@ -72,7 +76,12 @@ data class DashboardState(
     val backfillUploaded: Int = 0,
     val lastSyncAtMs: Long? = null,
     val recent: List<SendActivity> = emptyList(),
-)
+    val contactEdits: List<ContactEditActivity> = emptyList(),
+) {
+    /** `edits_enabled` as the gateway is told it. */
+    val editsEnabled: Boolean
+        get() = settings.shareContacts && settings.allowContactEdits && grants.readContacts && grants.writeContacts
+}
 
 class BridgeViewModel(application: Application) : AndroidViewModel(application) {
     private val graph: BridgeGraph = (application as BridgeApp).graph
@@ -93,6 +102,11 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
     val events = eventChannel.receiveAsFlow()
 
     private val refresh = MutableStateFlow(0)
+
+    private val accountsState = MutableStateFlow<List<ContactAccount>>(listOf(NewContactAccounts.LOCAL))
+
+    /** Accounts new contacts can be saved to; read from the provider when the app comes to the front. */
+    val contactAccounts: StateFlow<List<ContactAccount>> = accountsState
 
     val dashboard: StateFlow<DashboardState> =
         combine(
@@ -136,6 +150,21 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshState() {
         refresh.value += 1
+        loadContactAccounts()
+    }
+
+    private fun loadContactAccounts() {
+        viewModelScope.launch {
+            val accounts = withContext(Dispatchers.IO) {
+                if (!graph.permissions.canReadContacts()) return@withContext null
+                try {
+                    graph.contactEditor.writableAccounts()
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            accountsState.value = accounts ?: listOf(NewContactAccounts.LOCAL)
+        }
     }
 
     fun handleLink(link: PairingLink?) {
@@ -213,6 +242,23 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         graph.settings.setShareContacts(value)
     }
 
+    fun setAllowContactEdits(value: Boolean) {
+        graph.settings.setAllowContactEdits(value)
+    }
+
+    /** The system dialog asked for WRITE_CONTACTS after the user switched contact edits on. */
+    fun onAllowContactEditsPermission(granted: Boolean) {
+        if (granted) {
+            setAllowContactEdits(true)
+        } else {
+            eventChannel.trySend("Contact edits stay off: allow the Contacts permission to turn this on.")
+        }
+    }
+
+    fun setNewContactAccount(account: ContactAccount) {
+        graph.settings.setNewContactAccount(account)
+    }
+
     /** The system dialog asked for READ_CONTACTS after the user switched sharing on. */
     fun onShareContactsPermission(granted: Boolean) {
         if (granted) {
@@ -252,7 +298,11 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         when (permission) {
             Manifest.permission.READ_SMS -> graph.signal(Tick.KICK)
             Manifest.permission.READ_PHONE_STATE -> graph.signal(Tick.SIMS_CHANGED)
-            Manifest.permission.READ_CONTACTS -> graph.signal(Tick.KICK)
+            Manifest.permission.READ_CONTACTS -> {
+                graph.signal(Tick.KICK)
+                loadContactAccounts()
+            }
+            Manifest.permission.WRITE_CONTACTS -> graph.signal(Tick.KICK)
         }
         refreshState()
     }
@@ -273,11 +323,13 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             batteryExempt = permissions.ignoresBatteryOptimizations(),
             localNetwork = localNetworkAllowed(),
             readContacts = permissions.canReadContacts(),
+            writeContacts = permissions.canWriteContacts(),
         )
         val progress = graph.sync.progress()
         val (pendingRows, lastSync, recent) = graph.store.read {
             Triple(outboxCount(), getMeta(MetaKeys.LAST_COMPLETE_AT)?.toLongOrNull(), recentCommands(RECENT_LIMIT))
         }
+        val edits = graph.store.read { recentContactEdits(ContactEditExecutor.KEEP_EDITS) }
         return DashboardState(
             connection = connection,
             settings = settings,
@@ -289,6 +341,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             backfillUploaded = (progress.processed - pendingRows).coerceIn(0, progress.total.coerceAtLeast(0)),
             lastSyncAtMs = lastSync,
             recent = recent.map(::describeSend),
+            contactEdits = edits.map(::describeContactEdit),
         )
     }
 

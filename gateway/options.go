@@ -22,16 +22,37 @@ type handlerConfig struct {
 	pairAttempts  int
 	pairingWindow time.Duration
 	contacts      ContactRepository
+	contactEdits  ContactEditRepository
+	maxEdits      int
 }
 
 func defaultHandlerConfig() handlerConfig {
-	return handlerConfig{version: "dev", hub: defaultHubConfig(), pairAttempts: defaultPairingAttempts, pairingWindow: defaultPairingWindow}
+	return handlerConfig{
+		version: "dev", hub: defaultHubConfig(), pairAttempts: defaultPairingAttempts,
+		pairingWindow: defaultPairingWindow, maxEdits: defaultMaxContactEditsPerHour,
+	}
 }
 
 // WithContacts serves the contact tools, names on message results and sends
 // by contact name. Without it those features are absent.
 func WithContacts(contacts ContactRepository) HandlerOption {
 	return func(c *handlerConfig) { c.contacts = contacts }
+}
+
+// WithContactEdits serves the tools that change or add contacts on a phone.
+// It needs WithContacts; without both, the tools are absent.
+func WithContactEdits(edits ContactEditRepository) HandlerOption {
+	return func(c *handlerConfig) { c.contactEdits = edits }
+}
+
+// WithMaxContactEditsPerHour sets the per-user hourly contact edit budget.
+// Values below one are ignored.
+func WithMaxContactEditsPerHour(limit int) HandlerOption {
+	return func(c *handlerConfig) {
+		if limit >= 1 {
+			c.maxEdits = limit
+		}
+	}
 }
 
 // WithVersion reports the same build version during MCP initialization as the CLI.

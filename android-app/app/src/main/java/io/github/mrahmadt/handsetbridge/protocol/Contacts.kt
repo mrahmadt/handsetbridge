@@ -106,7 +106,8 @@ object ContactSnapshots {
         return ContactSnapshot(kept, digest(kept))
     }
 
-    private fun contact(raw: SourceContact): Contact? {
+    /** One contact as a snapshot would carry it; null when it has no number or email and so is not shared. */
+    internal fun contact(raw: SourceContact): Contact? {
         val numbers = raw.numbers
             .mapNotNull { channel -> identifier(channel.value, MAX_NUMBER)?.let { ContactNumber(it, label(channel.label)) } }
             .sortedWith(compareBy({ it.number }, { it.label }))
@@ -139,7 +140,7 @@ object ContactSnapshots {
     private fun label(raw: String): String = clean(raw, MAX_LABEL).ifEmpty { DEFAULT_LABEL }
 
     /** A number or address is identifying, so one that does not fit is dropped rather than cut short. */
-    private fun identifier(raw: String, maxCodePoints: Int): String? {
+    internal fun identifier(raw: String, maxCodePoints: Int): String? {
         val cleaned = clean(raw, Int.MAX_VALUE)
         if (cleaned.isEmpty() || cleaned.codePointCount(0, cleaned.length) > maxCodePoints) return null
         return cleaned

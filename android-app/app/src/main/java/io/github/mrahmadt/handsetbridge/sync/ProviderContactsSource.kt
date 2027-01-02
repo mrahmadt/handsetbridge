@@ -9,7 +9,6 @@ import android.provider.ContactsContract.CommonDataKinds.Organization
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.Data
-import io.github.mrahmadt.handsetbridge.protocol.SourceChannel
 import io.github.mrahmadt.handsetbridge.protocol.SourceContact
 import io.github.mrahmadt.handsetbridge.send.DevicePermissions
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +30,7 @@ class ProviderContactsSource(
         // table only lists live ones.
         val live = liveContactIds()
         val contacts = ArrayList<SourceContact>()
-        var draft: Draft? = null
+        var draft: ContactDraft? = null
         var scanned = 0
 
         fun finish() {
@@ -52,7 +51,7 @@ class ProviderContactsSource(
                 if (draft?.id != id) {
                     finish()
                     if (contacts.size >= MAX_SCANNED_CONTACTS) break
-                    draft = Draft(id)
+                    draft = ContactDraft(id)
                 }
                 draft?.add(
                     cursor.getString(mimetype),
@@ -94,45 +93,6 @@ class ProviderContactsSource(
     ) ?: throw IllegalStateException("Contacts provider unavailable")
 
     private fun Cursor.text(index: Int): String = getString(index) ?: ""
-
-    /**
-     * The rows of one contact, collected in primary-first order. The generic data columns mean:
-     * name rows (display name, given, family), nickname (name), organization (company in DATA1, job
-     * title in DATA4), phone and email (value, type, custom label).
-     */
-    private class Draft(val id: Long) {
-        private var displayName = ""
-        private var givenName = ""
-        private var familyName = ""
-        private var nickname = ""
-        private var organization = ""
-        private var jobTitle = ""
-        private var hasName = false
-        private var hasOrganization = false
-        private val numbers = ArrayList<SourceChannel>()
-        private val emails = ArrayList<SourceChannel>()
-
-        fun add(mimetype: String?, data1: String, data2: String, data3: String, data4: String) {
-            when (mimetype) {
-                StructuredName.CONTENT_ITEM_TYPE -> if (!hasName && (data1.isNotBlank() || data2.isNotBlank() || data3.isNotBlank())) {
-                    hasName = true
-                    displayName = data1
-                    givenName = data2
-                    familyName = data3
-                }
-                Nickname.CONTENT_ITEM_TYPE -> if (nickname.isBlank()) nickname = data1
-                Organization.CONTENT_ITEM_TYPE -> if (!hasOrganization && (data1.isNotBlank() || data4.isNotBlank())) {
-                    hasOrganization = true
-                    organization = data1
-                    jobTitle = data4
-                }
-                Phone.CONTENT_ITEM_TYPE -> numbers += SourceChannel(data1, ContactLabels.phone(data2.toIntOrNull() ?: 0, data3))
-                Email.CONTENT_ITEM_TYPE -> emails += SourceChannel(data1, ContactLabels.email(data2.toIntOrNull() ?: 0, data3))
-            }
-        }
-
-        fun toContact() = SourceContact(id, displayName, givenName, familyName, nickname, organization, jobTitle, numbers, emails)
-    }
 
     private companion object {
         const val CANCEL_CHECK_ROWS = 500

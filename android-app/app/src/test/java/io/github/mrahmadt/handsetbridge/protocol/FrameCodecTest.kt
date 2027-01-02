@@ -48,6 +48,94 @@ class FrameCodecTest {
     }
 
     @Test
+    fun helloAckAdvertisesContactEditsOnlyAsAnObject() {
+        fun editsOf(features: String?) = (FrameCodec.parse(
+            """{"v":1,"type":"hello_ack","stream_id":"s","ack":0,"server_time":"2026-12-23T04:00:00Z"""" +
+                (features?.let { ""","features":$it}""" } ?: "}"),
+        ) as Inbound.HelloAck).contactEdits
+
+        assertTrue(editsOf("""{"contacts":{"digest":""},"contact_edits":{}}"""))
+        assertTrue("independent of contacts", editsOf("""{"contact_edits":{"future":1}}"""))
+        assertFalse(editsOf(null))
+        assertFalse(editsOf("""{"contacts":{"digest":""}}"""))
+        assertFalse(editsOf("""{"contact_edits":true}"""))
+        assertFalse(editsOf("""{"contact_edits":null}"""))
+    }
+
+    @Test
+    fun parsesContactEdit() {
+        val text = Wire.contactEdit(
+            "e1", serverTime, contactKey = "c42",
+            set = mapOf("family_name" to "Smith"), base = mapOf("family_name" to "Smyth"),
+            addNumbers = listOf("+15550123" to "mobile"), removeNumbers = listOf("+15550100"),
+            addEmails = listOf("a@example.com" to "work"), removeEmails = listOf("b@example.com"),
+        )
+        val frame = FrameCodec.parse(text) as Inbound.ContactEdit
+        val request = frame.request
+
+        assertEquals(text, frame.frame)
+        assertEquals("e1", request.editId)
+        assertEquals(ContactEditRequest.KIND_UPDATE, request.kind)
+        assertEquals("Claude", request.clientName)
+        assertEquals("c42", request.contactKey)
+        assertEquals(serverTime, request.expiresAtMs)
+        assertEquals(mapOf("family_name" to "Smith"), request.set)
+        assertEquals(mapOf("family_name" to "Smyth"), request.base)
+        assertEquals(listOf("+15550123" to "mobile"), request.addNumbers.map { it.value to it.label })
+        assertEquals(listOf("+15550100"), request.removeNumbers)
+        assertEquals(listOf("a@example.com" to "work"), request.addEmails.map { it.value to it.label })
+        assertEquals(listOf("b@example.com"), request.removeEmails)
+        assertNull(request.malformed)
+        assertFalse(request.toString().contains("15550123"))
+        assertFalse(request.toString().contains("Smith"))
+
+        val create = (FrameCodec.parse(Wire.contactEdit("e2", serverTime, contactKey = null)) as Inbound.ContactEdit).request
+        assertEquals(ContactEditRequest.KIND_CREATE, create.kind)
+        assertEquals("", create.contactKey)
+    }
+
+    @Test
+    fun aMisshapenContactEditIsFlaggedSoItCanBeAnsweredInvalid() {
+        fun malformed(body: String) = (FrameCodec.parse(
+            """{"v":1,"type":"contact.edit","edit_id":"e1","kind":"update","client_name":"C","contact_key":"c1",$body}""",
+        ) as Inbound.ContactEdit).request.malformed
+
+        assertNull(malformed(""""expires_at":"2026-12-23T04:00:00Z","set":{"nickname":"J"},"base":{"nickname":""}"""))
+        assertTrue(malformed(""""expires_at":"soon"""")!!.contains("expires_at"))
+        assertTrue(malformed(""""expires_at":"2026-12-23T04:00:00Z","set":{"nickname":1}""")!!.contains("set"))
+        assertTrue(malformed(""""expires_at":"2026-12-23T04:00:00Z","add_numbers":["+15550123"]""")!!.contains("add_numbers"))
+        assertTrue(malformed(""""expires_at":"2026-12-23T04:00:00Z","remove_emails":"b@example.com"""")!!.contains("remove_emails"))
+        assertThrows("no edit_id: cannot be answered", ProtocolException::class.java) {
+            FrameCodec.parse("""{"v":1,"type":"contact.edit","kind":"update"}""")
+        }
+    }
+
+    @Test
+    fun parsesContactEditAckAndAnErrorNamingAnEdit() {
+        assertEquals(Inbound.ContactEditAck("e1", "applied"), FrameCodec.parse(Wire.contactEditAck("e1", "applied")))
+        assertEquals(Inbound.Error("INVALID_REPORT", "synthetic", null, "e1"), FrameCodec.parse(Wire.error("INVALID_REPORT", editId = "e1")))
+        assertEquals(
+            "an empty edit_id names nothing",
+            Inbound.Error("INVALID_FRAME", "m", null, null),
+            FrameCodec.parse("""{"v":1,"type":"error","code":"INVALID_FRAME","message":"m","edit_id":""}"""),
+        )
+    }
+
+    @Test
+    fun contactEditFramesCarryExactlyTheDocumentedFields() {
+        assertEquals("""{"v":1,"type":"contacts.settings","edits_enabled":true}""", FrameCodec.contactsSettings(true))
+        assertEquals("""{"v":1,"type":"contacts.settings","edits_enabled":false}""", FrameCodec.contactsSettings(false))
+        assertEquals(
+            """{"v":1,"type":"contact.edit.result","edit_id":"e1","state":"applied","contact_key":"c42","reason":""}""",
+            FrameCodec.contactEditResult("e1", "applied", "c42", ""),
+        )
+        val failed = JSONObject(FrameCodec.contactEditResult("e2", "failed", "", "conflict: \"x\"\n" + "y".repeat(300)))
+        assertEquals(setOf("v", "type", "edit_id", "state", "contact_key", "reason"), failed.keys().asSequence().toSet())
+        assertEquals(FrameCodec.MAX_REASON_CHARS, failed.getString("reason").length)
+        assertTrue(failed.getString("reason").startsWith("conflict: \"x\" y"))
+    }
+
+    @Test
     fun parsesContactsAck() {
         assertEquals(Inbound.ContactsAck("snap-1", "d".repeat(64), 12), FrameCodec.parse(Wire.contactsAck("snap-1", "d".repeat(64), 12)))
         assertEquals(

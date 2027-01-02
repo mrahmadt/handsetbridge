@@ -240,6 +240,10 @@ func TestOwnerAppAndPhoneLifecycleWithoutSMSData(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid API key")
 	}
+	app.KeyID, app.Grants = id, []string{"contacts_write"}
+	b.post("save-app", app, 400)
+	app.Grants = []string{"contacts", "contacts_write"}
+	b.post("save-app", app, 200)
 	app.KeyID, app.Grants, app.MaxPerHour = id, []string{"send"}, 3
 	b.post("save-app", app, 200)
 	var rotated struct{ Token string }
@@ -256,7 +260,7 @@ func TestOwnerAppAndPhoneLifecycleWithoutSMSData(t *testing.T) {
 	var state overview
 	if err := json.Unmarshal(raw, &state); err != nil || len(state.Apps) != 1 || state.Apps[0].MaxPerHour != 3 ||
 		len(state.Apps[0].Scope) != 1 || state.Apps[0].Scope[0] != app.Scope[0] ||
-		len(state.Phones) != 1 || state.Phones[0].Name != "Office" || len(state.Events) < 5 {
+		len(state.Phones) != 1 || state.Phones[0].Name != "Office" || len(state.Events) < 5 || state.ContactEdits == nil {
 		t.Fatal("management view did not reflect changes")
 	}
 	for _, text := range []string{issued.Token, rotated.Token, p.DeviceToken, link.Code, b.secret, "+15550000001", "private content", "private-conversation"} {

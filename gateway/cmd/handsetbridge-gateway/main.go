@@ -297,7 +297,7 @@ func createAPIKey(args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "private database key file")
 	clientName := flags.String("client-name", "", "human-readable client name")
-	grantsValue := flags.String("grants", "metadata", "comma-separated grants: metadata,bodies,send,contacts")
+	grantsValue := flags.String("grants", "metadata", "comma-separated grants: metadata,bodies,send,contacts,contacts_write (contacts_write requires contacts)")
 	expiresIn := flags.Duration("expires-in", 0, "optional expiry duration, for example 720h")
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -502,6 +502,7 @@ func serve(args []string, stderr io.Writer) error {
 	listenAddress := flags.String("listen", "127.0.0.1:8443", "HTTPS listener; loopback by default")
 	adminAddress := flags.String("admin-listen", "", "separate private HTTPS listener for the owner portal, e.g. 127.0.0.1:9443")
 	maxSends := flags.Int("max-sends-per-hour", 60, "per-user hourly send budget counted from the ledger; must be at least 1")
+	maxEdits := flags.Int("max-contact-edits-per-hour", 60, "per-user hourly budget of contact changes apps may request; must be at least 1")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -510,6 +511,9 @@ func serve(args []string, stderr io.Writer) error {
 	}
 	if *maxSends < 1 {
 		return errors.New("--max-sends-per-hour must be at least 1; unlimited sending is not supported")
+	}
+	if *maxEdits < 1 {
+		return errors.New("--max-contact-edits-per-hour must be at least 1")
 	}
 	cert, err := loadTLSCertificate(*certPath, *tlsKeyPath)
 	if err != nil {
@@ -524,7 +528,8 @@ func serve(args []string, stderr io.Writer) error {
 	defer vault.Close()
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	logger.Info("starting HandsetBridge gateway", "version", version)
-	options := []gateway.HandlerOption{gateway.WithVersion(version), gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx), gateway.WithContacts(vault)}
+	options := []gateway.HandlerOption{gateway.WithVersion(version), gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx), gateway.WithContacts(vault),
+		gateway.WithContactEdits(vault), gateway.WithMaxContactEditsPerHour(*maxEdits)}
 	var admin *gateway.Admin
 	if *adminAddress != "" {
 		admin = gateway.NewAdmin(vault)
@@ -639,7 +644,7 @@ func parseGrants(value string) ([]string, error) {
 	grants := make([]string, 0, len(parts))
 	for _, part := range parts {
 		grant := strings.TrimSpace(part)
-		if grant != "metadata" && grant != "bodies" && grant != "send" && grant != "contacts" {
+		if grant != "metadata" && grant != "bodies" && grant != "send" && grant != "contacts" && grant != "contacts_write" {
 			return nil, fmt.Errorf("unsupported grant %q", grant)
 		}
 		if _, exists := seen[grant]; exists {

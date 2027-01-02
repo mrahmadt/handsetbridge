@@ -115,6 +115,7 @@ type errorFrame struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	CommandID string `json:"command_id,omitempty"`
+	EditID    string `json:"edit_id,omitempty"`
 }
 
 type syncCompleteFrame struct {
@@ -173,6 +174,20 @@ func parsePhoneFrame(data []byte) (any, error) {
 		return frame, frameError(err)
 	case "contacts.snapshot":
 		var frame contactsSnapshotFrame
+		err = decodeStrictBytes(data, &frame)
+		if err == nil {
+			err = frame.validate()
+		}
+		return frame, frameError(err)
+	case "contacts.settings":
+		var frame contactsSettingsFrame
+		err = decodeStrictBytes(data, &frame)
+		if err == nil && frame.EditsEnabled == nil {
+			err = errInvalidFrame
+		}
+		return frame, frameError(err)
+	case "contact.edit.result":
+		var frame contactEditResultFrame
 		err = decodeStrictBytes(data, &frame)
 		if err == nil {
 			err = frame.validate()

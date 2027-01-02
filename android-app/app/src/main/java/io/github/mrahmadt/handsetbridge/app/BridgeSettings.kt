@@ -2,6 +2,9 @@ package io.github.mrahmadt.handsetbridge.app
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import io.github.mrahmadt.handsetbridge.edits.ContactAccount
+import io.github.mrahmadt.handsetbridge.edits.ContactEditPolicy
+import io.github.mrahmadt.handsetbridge.edits.NewContactAccounts
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
 import io.github.mrahmadt.handsetbridge.sync.ContactsPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,17 +15,22 @@ data class BridgeSettingsValues(
     val hourlyLimit: Int = BridgeSettings.DEFAULT_HOURLY_LIMIT,
     val paused: Boolean = false,
     val shareContacts: Boolean = false,
+    val allowContactEdits: Boolean = false,
+    /** The account the user picked for new contacts; null until they pick one. */
+    val newContactAccount: ContactAccount? = null,
 )
 
-/** User-controlled switches. Remote sending and contact sharing are off until the user turns them on. */
+/** User-controlled switches. Remote sending, contact sharing and contact edits are off until the user turns them on. */
 @SuppressLint("ApplySharedPref") // commit(): a changed switch must be durable before the call returns
-class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, ContactsPolicy {
+class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, ContactsPolicy, ContactEditPolicy {
     private val state = MutableStateFlow(read())
     val values: StateFlow<BridgeSettingsValues> = state
 
     override fun allowRemoteSending(): Boolean = state.value.allowRemoteSending
     override fun hourlyLimit(): Int = state.value.hourlyLimit
     override fun shareContacts(): Boolean = state.value.shareContacts
+    override fun allowContactEdits(): Boolean = state.value.allowContactEdits
+    override fun newContactAccount(): ContactAccount? = state.value.newContactAccount
     fun paused(): Boolean = state.value.paused
 
     fun setAllowRemoteSending(value: Boolean) {
@@ -30,8 +38,26 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, C
         state.value = read()
     }
 
+    /** Turning sharing off also turns contact edits off, so they are never re-enabled without asking again. */
     fun setShareContacts(value: Boolean) {
-        preferences.edit().putBoolean(KEY_SHARE_CONTACTS, value).commit()
+        val edit = preferences.edit().putBoolean(KEY_SHARE_CONTACTS, value)
+        if (!value) edit.putBoolean(KEY_ALLOW_CONTACT_EDITS, false)
+        edit.commit()
+        state.value = read()
+    }
+
+    fun setAllowContactEdits(value: Boolean) {
+        preferences.edit().putBoolean(KEY_ALLOW_CONTACT_EDITS, value).commit()
+        state.value = read()
+    }
+
+    fun setNewContactAccount(account: ContactAccount) {
+        preferences.edit()
+            .putBoolean(KEY_NEW_CONTACT_ACCOUNT_CHOSEN, true)
+            .putBoolean(KEY_NEW_CONTACT_ACCOUNT_LOCAL, account.local)
+            .putString(KEY_NEW_CONTACT_ACCOUNT_TYPE, account.type)
+            .putString(KEY_NEW_CONTACT_ACCOUNT_NAME, account.name)
+            .commit()
         state.value = read()
     }
 
@@ -62,7 +88,17 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, C
         hourlyLimit = preferences.getInt(KEY_HOURLY_LIMIT, DEFAULT_HOURLY_LIMIT).coerceIn(MIN_HOURLY_LIMIT, MAX_HOURLY_LIMIT),
         paused = preferences.getBoolean(KEY_PAUSED, false),
         shareContacts = preferences.getBoolean(KEY_SHARE_CONTACTS, false),
+        allowContactEdits = preferences.getBoolean(KEY_ALLOW_CONTACT_EDITS, false),
+        newContactAccount = readNewContactAccount(),
     )
+
+    private fun readNewContactAccount(): ContactAccount? {
+        if (!preferences.getBoolean(KEY_NEW_CONTACT_ACCOUNT_CHOSEN, false)) return null
+        if (preferences.getBoolean(KEY_NEW_CONTACT_ACCOUNT_LOCAL, false)) return NewContactAccounts.LOCAL
+        val type = preferences.getString(KEY_NEW_CONTACT_ACCOUNT_TYPE, null) ?: return null
+        val name = preferences.getString(KEY_NEW_CONTACT_ACCOUNT_NAME, null) ?: return null
+        return ContactAccount(type, name, local = false)
+    }
 
     companion object {
         const val DEFAULT_HOURLY_LIMIT = 30
@@ -73,6 +109,11 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, C
         private const val KEY_HOURLY_LIMIT = "hourly_limit"
         private const val KEY_PAUSED = "paused"
         private const val KEY_SHARE_CONTACTS = "share_contacts"
+        private const val KEY_ALLOW_CONTACT_EDITS = "allow_contact_edits"
+        private const val KEY_NEW_CONTACT_ACCOUNT_CHOSEN = "new_contact_account_chosen"
+        private const val KEY_NEW_CONTACT_ACCOUNT_LOCAL = "new_contact_account_local"
+        private const val KEY_NEW_CONTACT_ACCOUNT_TYPE = "new_contact_account_type"
+        private const val KEY_NEW_CONTACT_ACCOUNT_NAME = "new_contact_account_name"
         private const val KEY_REQUESTED_PREFIX = "requested:"
     }
 }

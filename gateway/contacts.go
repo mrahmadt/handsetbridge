@@ -87,7 +87,8 @@ type contactsFeature struct {
 }
 
 type helloAckFeatures struct {
-	Contacts *contactsFeature `json:"contacts,omitempty"`
+	Contacts     *contactsFeature `json:"contacts,omitempty"`
+	ContactEdits *struct{}        `json:"contact_edits,omitempty"`
 }
 
 func validDigest(digest string) bool {

@@ -263,7 +263,7 @@ Keep the original database until recovery is verified.
   recipients are never logged.
 - `backup` creates a new encrypted snapshot directory with a checksum manifest.
 - `restore` creates a new reconciled database without restoring sending authority.
-- `POST /api/v1/<operation>` provides the same nine operations without the MCP
+- `POST /api/v1/<operation>` provides the same twelve operations without the MCP
   envelope or handshake. Both interfaces use the same grant checks, scope
   filters, hourly budgets, command ledger and dispatch path.
 - `POST /mcp` exposes `handsetbridge_list_devices`,
@@ -277,10 +277,15 @@ Keep the original database until recovery is verified.
   or shared name, or a contact with several numbers and no `contact_number`,
   fails instead of guessing). Contacts come from the phone's opt-in, read-only
   `contacts.snapshot` sync and are deleted when the phone is revoked or stops
-  sharing. Message
+  sharing. With `contacts_write` too it exposes `handsetbridge_update_contact`,
+  `handsetbridge_create_contact` and `handsetbridge_get_contact_edit`: edits are
+  recorded (schema v13, also the owner's audit log), sent only to a connected
+  phone whose user turned on Allow contact edits, applied by the phone within
+  two minutes and reported back; contacts are never deleted. Message
   cursors are bound to the calling key, permissions and filters. Body access is
   grant-checked. `handsetbridge_list_devices` returns, per device, `online`
-  (a live socket right now), `sending_enabled`, `app_version`, `sync_state`,
+  (a live socket right now), `sending_enabled`, `contact_edits_enabled`,
+  `app_version`, `sync_state`,
   `last_sync_at` and the SIM inventory (`sim_id`, slot, carrier, display name,
   `epoch`, `active`).
   Send requests require the send grant and an

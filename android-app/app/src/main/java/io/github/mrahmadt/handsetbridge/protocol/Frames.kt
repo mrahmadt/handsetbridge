@@ -29,6 +29,8 @@ sealed interface Inbound {
         val maxSendsPerHour: Int?,
         /** `features.contacts.digest`; null when the gateway did not advertise contact support. */
         val contactsDigest: String? = null,
+        /** `features.contact_edits` is present: the gateway accepts `contacts.settings` and edit results. */
+        val contactEdits: Boolean = false,
     ) : Inbound
 
     data class Ack(val streamId: String, val ack: Long) : Inbound
@@ -50,7 +52,11 @@ sealed interface Inbound {
     data class CommandCancel(val commandId: String) : Inbound
     data class CommandAck(val commandId: String, val eventId: String, val state: String) : Inbound
     data class ContactsAck(val snapshotId: String, val digest: String, val count: Int) : Inbound
-    data class Error(val code: String, val message: String, val commandId: String?) : Inbound
+    data class Error(val code: String, val message: String, val commandId: String?, val editId: String? = null) : Inbound
+    data class ContactEdit(val request: ContactEditRequest, val frame: String) : Inbound {
+        override fun toString(): String = "ContactEdit($request)"
+    }
+    data class ContactEditAck(val editId: String, val state: String) : Inbound
     data class Unknown(val type: String) : Inbound
 }
 
@@ -88,6 +94,7 @@ object FrameCodec {
                     maxSendsPerHour = json.optJSONObject("limits")?.optInt("max_sends_per_hour")
                         ?.takeIf { it > 0 },
                     contactsDigest = parseContactsDigest(json),
+                    contactEdits = json.optJSONObject("features")?.optJSONObject("contact_edits") != null,
                 )
                 "ack" -> Inbound.Ack(json.getString("stream_id"), json.getLong("ack"))
                 "command" -> Inbound.Command(
@@ -116,7 +123,10 @@ object FrameCodec {
                     json.optString("code", ""),
                     json.optString("message", ""),
                     json.optString("command_id", "").takeIf { it.isNotEmpty() },
+                    json.optString("edit_id", "").takeIf { it.isNotEmpty() },
                 )
+                "contact.edit" -> Inbound.ContactEdit(ContactEditFrames.parse(json), text)
+                "contact.edit.ack" -> Inbound.ContactEditAck(json.getString("edit_id"), json.optString("state", ""))
                 else -> Inbound.Unknown(type)
             }
         } catch (error: JSONException) {
@@ -331,6 +341,27 @@ object FrameCodec {
         return chunks.mapIndexed { index, contacts ->
             frame(index, if (index == chunks.lastIndex) snapshot.digest else null, contacts)
         }
+    }
+
+    /** Only for a gateway with `features.contact_edits`; an older one closes the socket on it. */
+    fun contactsSettings(editsEnabled: Boolean): String =
+        "{\"v\":1,\"type\":\"contacts.settings\",\"edits_enabled\":$editsEnabled}"
+
+    /** Exactly the documented fields, in the documented order; `contact_key` is empty unless applied. */
+    fun contactEditResult(editId: String, state: String, contactKey: String, reason: String): String = buildString {
+        append("{\"v\":1,\"type\":\"contact.edit.result\",\"edit_id\":").append(JSONObject.quote(editId))
+        append(",\"state\":").append(JSONObject.quote(state))
+        append(",\"contact_key\":").append(JSONObject.quote(contactKey))
+        append(",\"reason\":").append(JSONObject.quote(truncateReason(reason)))
+        append('}')
+    }
+
+    /** At most [MAX_REASON_CHARS] characters, without control characters or a split surrogate pair. */
+    fun truncateReason(reason: String): String {
+        val cleaned = replaceLoneSurrogates(reason).map { if (Character.isISOControl(it)) ' ' else it }.joinToString("")
+        if (cleaned.length <= MAX_REASON_CHARS) return cleaned
+        val end = if (Character.isHighSurrogate(cleaned[MAX_REASON_CHARS - 1])) MAX_REASON_CHARS - 1 else MAX_REASON_CHARS
+        return cleaned.substring(0, end)
     }
 
     fun iso(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
