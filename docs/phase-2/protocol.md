@@ -359,8 +359,9 @@ Phone-side handling, in this order, each step durable before the next:
 
 1. If the `edit_id` is already stored, re-send its result if it has one and
    otherwise ignore the frame. Else persist the edit.
-2. Check, reporting `expired` (past `expires_at` on the server-corrected clock)
-   or `failed` with the reason code: `edits_disabled` (edits are not enabled
+2. Check, reporting `expired` with the reason code `expired` (past
+   `expires_at` on the server-corrected clock) or `failed` with the reason
+   code: `edits_disabled` (edits are not enabled
    now), `permission_denied`, `not_found` (no contact with that key),
    `conflict` (a `base` value differs from the phone's value after snapshot
    normalisation, or a value to remove is not on the contact), `read_only` (the
@@ -395,7 +396,9 @@ After a restart with an attempt marker but no stored result, the phone reports
 ```
 
 - `state` ∈ `applied`, `failed`, `expired`, `outcome-unknown`. `reason`
-  (≤ 200 characters) starts with a code above unless `applied`.
+  (≤ 200 characters) starts with a code above unless `applied`: `expired` for
+  `expired`, `restart_after_attempt` for `outcome-unknown`, and one of the
+  `failed` codes for `failed`, optionally followed by `: ` and a detail.
   `contact_key` is required for `applied` (the changed or new contact) and
   empty otherwise.
 - The phone re-sends it unchanged after every reconnect until `contact.edit.ack`.

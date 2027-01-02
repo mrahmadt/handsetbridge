@@ -49,9 +49,11 @@ message browsing, recipients or sending.
   recording is prohibited. The app has no notification listener or
   Accessibility service.
 - SMS send and unattended dispatch require explicit authorization and safeguards.
-- Current Android app (1.0.0-rc.2): pairs, syncs history and live messages,
+- Current Android app (1.0.0-rc.3): pairs, syncs history and live messages,
   reports SIMs, and executes remote sends only after the owner turns on "Allow
   remote sending" on the phone. A phone-side hourly cap and a pause switch apply.
+  It shares contacts only while "Share contacts" is on and applies contact edits
+  only while "Allow contact edits" is on.
 
 ## Evidence on Hand
 

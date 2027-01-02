@@ -1,7 +1,7 @@
 package io.github.mrahmadt.handsetbridge.app
 
-import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import io.github.mrahmadt.handsetbridge.edits.ContactAccount
 import io.github.mrahmadt.handsetbridge.edits.ContactEditPolicy
 import io.github.mrahmadt.handsetbridge.edits.NewContactAccounts
@@ -20,8 +20,10 @@ data class BridgeSettingsValues(
     val newContactAccount: ContactAccount? = null,
 )
 
-/** User-controlled switches. Remote sending, contact sharing and contact edits are off until the user turns them on. */
-@SuppressLint("ApplySharedPref") // commit(): a changed switch must be durable before the call returns
+/**
+ * User-controlled switches. Remote sending, contact sharing and contact edits are off until the user turns them on.
+ * Changes are committed synchronously: a changed switch must be durable before the call returns.
+ */
 class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, ContactsPolicy, ContactEditPolicy {
     private val state = MutableStateFlow(read())
     val values: StateFlow<BridgeSettingsValues> = state
@@ -34,40 +36,41 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, C
     fun paused(): Boolean = state.value.paused
 
     fun setAllowRemoteSending(value: Boolean) {
-        preferences.edit().putBoolean(KEY_ALLOW_SENDING, value).commit()
+        preferences.edit(commit = true) { putBoolean(KEY_ALLOW_SENDING, value) }
         state.value = read()
     }
 
     /** Turning sharing off also turns contact edits off, so they are never re-enabled without asking again. */
     fun setShareContacts(value: Boolean) {
-        val edit = preferences.edit().putBoolean(KEY_SHARE_CONTACTS, value)
-        if (!value) edit.putBoolean(KEY_ALLOW_CONTACT_EDITS, false)
-        edit.commit()
+        preferences.edit(commit = true) {
+            putBoolean(KEY_SHARE_CONTACTS, value)
+            if (!value) putBoolean(KEY_ALLOW_CONTACT_EDITS, false)
+        }
         state.value = read()
     }
 
     fun setAllowContactEdits(value: Boolean) {
-        preferences.edit().putBoolean(KEY_ALLOW_CONTACT_EDITS, value).commit()
+        preferences.edit(commit = true) { putBoolean(KEY_ALLOW_CONTACT_EDITS, value) }
         state.value = read()
     }
 
     fun setNewContactAccount(account: ContactAccount) {
-        preferences.edit()
-            .putBoolean(KEY_NEW_CONTACT_ACCOUNT_CHOSEN, true)
-            .putBoolean(KEY_NEW_CONTACT_ACCOUNT_LOCAL, account.local)
-            .putString(KEY_NEW_CONTACT_ACCOUNT_TYPE, account.type)
-            .putString(KEY_NEW_CONTACT_ACCOUNT_NAME, account.name)
-            .commit()
+        preferences.edit(commit = true) {
+            putBoolean(KEY_NEW_CONTACT_ACCOUNT_CHOSEN, true)
+            putBoolean(KEY_NEW_CONTACT_ACCOUNT_LOCAL, account.local)
+            putString(KEY_NEW_CONTACT_ACCOUNT_TYPE, account.type)
+            putString(KEY_NEW_CONTACT_ACCOUNT_NAME, account.name)
+        }
         state.value = read()
     }
 
     fun setHourlyLimit(value: Int) {
-        preferences.edit().putInt(KEY_HOURLY_LIMIT, value.coerceIn(MIN_HOURLY_LIMIT, MAX_HOURLY_LIMIT)).commit()
+        preferences.edit(commit = true) { putInt(KEY_HOURLY_LIMIT, value.coerceIn(MIN_HOURLY_LIMIT, MAX_HOURLY_LIMIT)) }
         state.value = read()
     }
 
     fun setPaused(value: Boolean) {
-        preferences.edit().putBoolean(KEY_PAUSED, value).commit()
+        preferences.edit(commit = true) { putBoolean(KEY_PAUSED, value) }
         state.value = read()
     }
 
@@ -75,11 +78,11 @@ class BridgeSettings(private val preferences: SharedPreferences) : SendPolicy, C
     fun wasRequested(permission: String): Boolean = preferences.getBoolean(KEY_REQUESTED_PREFIX + permission, false)
 
     fun markRequested(permission: String) {
-        preferences.edit().putBoolean(KEY_REQUESTED_PREFIX + permission, true).apply()
+        preferences.edit { putBoolean(KEY_REQUESTED_PREFIX + permission, true) }
     }
 
     fun clear() {
-        preferences.edit().clear().commit()
+        preferences.edit(commit = true) { clear() }
         state.value = read()
     }
 
