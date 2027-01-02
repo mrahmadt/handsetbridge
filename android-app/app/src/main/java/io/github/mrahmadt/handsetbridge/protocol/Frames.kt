@@ -27,6 +27,8 @@ sealed interface Inbound {
         val windowStartMs: Long?,
         val sims: List<AckSim>,
         val maxSendsPerHour: Int?,
+        /** `features.contacts.digest`; null when the gateway did not advertise contact support. */
+        val contactsDigest: String? = null,
     ) : Inbound
 
     data class Ack(val streamId: String, val ack: Long) : Inbound
@@ -47,6 +49,7 @@ sealed interface Inbound {
 
     data class CommandCancel(val commandId: String) : Inbound
     data class CommandAck(val commandId: String, val eventId: String, val state: String) : Inbound
+    data class ContactsAck(val snapshotId: String, val digest: String, val count: Int) : Inbound
     data class Error(val code: String, val message: String, val commandId: String?) : Inbound
     data class Unknown(val type: String) : Inbound
 }
@@ -61,6 +64,9 @@ object FrameCodec {
     const val MAX_ADDRESS_BYTES = 256
     const val MAX_REASON_CHARS = 200
     const val MAX_PARTS = 20
+
+    /** The gateway's frame limit is 256 KiB; contacts stay at half of it. */
+    const val MAX_CONTACTS_FRAME_BYTES = 128 * 1024
 
     fun parse(text: String): Inbound {
         val json = try {
@@ -81,6 +87,7 @@ object FrameCodec {
                     sims = parseAckSims(json.optJSONArray("sims")),
                     maxSendsPerHour = json.optJSONObject("limits")?.optInt("max_sends_per_hour")
                         ?.takeIf { it > 0 },
+                    contactsDigest = parseContactsDigest(json),
                 )
                 "ack" -> Inbound.Ack(json.getString("stream_id"), json.getLong("ack"))
                 "command" -> Inbound.Command(
@@ -100,6 +107,11 @@ object FrameCodec {
                     json.getString("event_id"),
                     json.optString("state", ""),
                 )
+                "contacts.ack" -> Inbound.ContactsAck(
+                    snapshotId = json.getString("snapshot_id"),
+                    digest = json.optString("digest", ""),
+                    count = json.optInt("count", 0),
+                )
                 "error" -> Inbound.Error(
                     json.optString("code", ""),
                     json.optString("message", ""),
@@ -112,6 +124,12 @@ object FrameCodec {
         } catch (error: java.time.DateTimeException) {
             throw ProtocolException("malformed timestamp in $type frame")
         }
+    }
+
+    /** Present only on a gateway that accepts `contacts.snapshot`; an absent or malformed feature means unsupported. */
+    private fun parseContactsDigest(helloAck: JSONObject): String? {
+        val contacts = helloAck.optJSONObject("features")?.optJSONObject("contacts") ?: return null
+        return if (contacts.isNull("digest")) "" else contacts.optString("digest", "")
     }
 
     private fun parseAckSims(array: JSONArray?): List<AckSim> {
@@ -244,6 +262,75 @@ object FrameCodec {
             json.put("parts", array)
         }
         return json.toString()
+    }
+
+    /** One contact as the gateway decodes it; the gateway rejects unknown fields, so these are exactly the documented ones. */
+    fun contactJson(contact: Contact): String = buildString {
+        append("{\"contact_key\":").append(JSONObject.quote(contact.contactKey))
+        append(",\"display_name\":").append(JSONObject.quote(contact.displayName))
+        append(",\"given_name\":").append(JSONObject.quote(contact.givenName))
+        append(",\"family_name\":").append(JSONObject.quote(contact.familyName))
+        append(",\"nickname\":").append(JSONObject.quote(contact.nickname))
+        append(",\"organization\":").append(JSONObject.quote(contact.organization))
+        append(",\"job_title\":").append(JSONObject.quote(contact.jobTitle))
+        append(",\"numbers\":[")
+        contact.numbers.forEachIndexed { index, number ->
+            if (index > 0) append(',')
+            append("{\"number\":").append(JSONObject.quote(number.number))
+            append(",\"label\":").append(JSONObject.quote(number.label)).append('}')
+        }
+        append("],\"emails\":[")
+        contact.emails.forEachIndexed { index, email ->
+            if (index > 0) append(',')
+            append("{\"address\":").append(JSONObject.quote(email.address))
+            append(",\"label\":").append(JSONObject.quote(email.label)).append('}')
+        }
+        append("]}")
+    }
+
+    /**
+     * The `contacts.snapshot` frames for [snapshot], in send order: contiguous chunks from 0, every
+     * frame at most [maxFrameBytes] of UTF-8, `final` and `digest` only on the last. An empty snapshot
+     * is a single final chunk 0 with no contacts and an empty digest, which clears the gateway's copy.
+     */
+    fun contactsSnapshot(
+        snapshotId: String,
+        snapshot: ContactSnapshot,
+        maxFrameBytes: Int = MAX_CONTACTS_FRAME_BYTES,
+    ): List<String> {
+        fun frame(chunk: Int, digest: String?, contacts: CharSequence): String = buildString {
+            append("{\"v\":1,\"type\":\"contacts.snapshot\",\"snapshot_id\":").append(JSONObject.quote(snapshotId))
+            append(",\"chunk\":").append(chunk)
+            append(",\"final\":").append(digest != null)
+            if (digest != null) append(",\"digest\":").append(JSONObject.quote(digest))
+            append(",\"contacts\":[").append(contacts).append("]}")
+        }
+
+        val reserved = frame(Int.MAX_VALUE, snapshot.digest, "").toByteArray(Charsets.UTF_8).size
+        val chunks = ArrayList<StringBuilder>()
+        var current = StringBuilder()
+        var currentBytes = reserved
+        for (contact in snapshot.contacts) {
+            val json = contactJson(contact)
+            val bytes = json.toByteArray(Charsets.UTF_8).size
+            check(reserved + bytes <= maxFrameBytes) { "a contact does not fit in a frame" }
+            val separator = if (current.isEmpty()) 0 else 1
+            if (currentBytes + separator + bytes > maxFrameBytes) {
+                chunks += current
+                current = StringBuilder()
+                currentBytes = reserved
+            }
+            if (current.isNotEmpty()) {
+                current.append(',')
+                currentBytes++
+            }
+            current.append(json)
+            currentBytes += bytes
+        }
+        chunks += current
+        return chunks.mapIndexed { index, contacts ->
+            frame(index, if (index == chunks.lastIndex) snapshot.digest else null, contacts)
+        }
     }
 
     fun iso(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()

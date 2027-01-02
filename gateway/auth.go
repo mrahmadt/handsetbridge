@@ -16,15 +16,16 @@ import (
 const apiKeyPrefix = "handsetbridge_v1"
 
 type APIKeyRecord struct {
-	KeyID      string
-	UserID     string
-	ClientID   string
-	SecretHash [32]byte
-	Grants     []string
-	Scope      []AccessTarget // nil permits all phones; an empty list permits none.
-	MaxPerHour int            // Additional send limit; zero leaves only the user budget.
-	ExpiresAt  *time.Time
-	Revoked    bool
+	KeyID          string
+	UserID         string
+	ClientID       string
+	SecretHash     [32]byte
+	Grants         []string
+	Scope          []AccessTarget // nil permits all phones; an empty list permits none.
+	MaxPerHour     int            // Additional send limit; zero leaves only the user budget.
+	ExpiresAt      *time.Time
+	Revoked        bool
+	MCPAppsEnabled bool
 }
 
 type APIKeyRepository interface {
@@ -32,11 +33,12 @@ type APIKeyRepository interface {
 }
 
 type Principal struct {
-	KeyID      string
-	UserID     string
-	ClientID   string
-	grants     map[string]struct{}
-	secretHash [32]byte
+	KeyID          string
+	UserID         string
+	ClientID       string
+	MCPAppsEnabled bool
+	grants         map[string]struct{}
+	secretHash     [32]byte
 }
 
 type DevicePrincipal struct {
@@ -138,7 +140,7 @@ func authenticateAPIKey(ctx context.Context, repo APIKeyRepository, token string
 		grants[grant] = struct{}{}
 	}
 	return Principal{KeyID: keyID, UserID: record.UserID, ClientID: record.ClientID,
-		grants: grants, secretHash: secretHash}, true, nil
+		MCPAppsEnabled: record.MCPAppsEnabled, grants: grants, secretHash: secretHash}, true, nil
 }
 
 func apiKeyMiddleware(repo APIKeyRepository, next http.Handler) http.Handler {

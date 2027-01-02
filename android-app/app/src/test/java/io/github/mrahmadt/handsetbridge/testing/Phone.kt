@@ -9,6 +9,8 @@ import io.github.mrahmadt.handsetbridge.protocol.AckSim
 import io.github.mrahmadt.handsetbridge.protocol.FrameCodec
 import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.CommandLedger
+import io.github.mrahmadt.handsetbridge.sync.ContactsStatusBoard
+import io.github.mrahmadt.handsetbridge.sync.ContactsSync
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.SyncEngine
 import org.json.JSONArray
@@ -27,18 +29,26 @@ object Wire {
         windowStartMs: Long? = null,
         sims: List<AckSim> = listOf(SIM_A_BINDING),
         streamId: String = STREAM_ID,
+        contactsDigest: String? = null,
     ): String {
         val json = JSONObject()
             .put("v", 1).put("type", "hello_ack").put("stream_id", streamId).put("ack", ack)
             .put("server_time", FrameCodec.iso(serverTimeMs))
             .put("limits", JSONObject().put("max_sends_per_hour", 60))
         if (windowStartMs != null) json.put("window_start", FrameCodec.iso(windowStartMs))
+        if (contactsDigest != null) {
+            json.put("features", JSONObject().put("contacts", JSONObject().put("digest", contactsDigest)))
+        }
         val array = JSONArray()
         sims.forEach {
             array.put(JSONObject().put("key", it.key).put("sim_id", it.simId).put("epoch", it.epoch).put("slot", it.slot))
         }
         return json.put("sims", array).toString()
     }
+
+    fun contactsAck(snapshotId: String, digest: String, count: Int): String =
+        JSONObject().put("v", 1).put("type", "contacts.ack")
+            .put("snapshot_id", snapshotId).put("digest", digest).put("count", count).toString()
 
     fun ack(ack: Long, streamId: String = STREAM_ID): String =
         JSONObject().put("v", 1).put("type", "ack").put("stream_id", streamId).put("ack", ack).toString()
@@ -93,6 +103,7 @@ class Phone(
     private val pageSize: Int = 200,
     private val maxPendingRows: Int = 400,
     private val pipelineLimit: Int = PhoneSession.PIPELINE_LIMIT,
+    val contactsSource: FakeContactsSource = FakeContactsSource(),
 ) {
     val serverClock = ServerClock(clock)
     val status = StatusBoard()
@@ -101,13 +112,17 @@ class Phone(
     val ledger = CommandLedger(outbox, processId, ids::next)
     val executor = CommandExecutor(store, ledger, sender, sims, policy, permissions, clock, serverClock)
     val sink = RecordingSink()
+    private val snapshotIds = SequentialIds("snap")
+    val contactsBoard = ContactsStatusBoard()
+    val contacts = ContactsSync(contactsSource, policy, contactsBoard, clock, snapshotIds::next)
     val session = PhoneSession(
         SessionConfig(STREAM_ID, "0.2.0-test", 37),
-        store, outbox, sync, executor, sims, policy, clock, serverClock, status, sink, pipelineLimit,
+        store, outbox, sync, executor, sims, policy, clock, serverClock, status, sink, pipelineLimit, contacts,
     )
 
     fun restart(processId: String): Phone = Phone(
         store, clock, source, sims, policy, permissions, sender, ids, processId, pageSize, maxPendingRows, pipelineLimit,
+        contactsSource,
     )
 
     /** Sends `hello` and feeds the matching `hello_ack`; returns the directive for the ack. */
@@ -116,15 +131,17 @@ class Phone(
         windowStartMs: Long? = clock.wall - 90 * DAY_MS,
         serverTimeMs: Long = clock.wall,
         bindings: List<AckSim> = listOf(Wire.SIM_A_BINDING),
+        contactsDigest: String? = null,
     ): Directive {
         session.start()
-        return session.onFrame(Wire.helloAck(ack, serverTimeMs, windowStartMs, bindings))
+        return session.onFrame(Wire.helloAck(ack, serverTimeMs, windowStartMs, bindings, contactsDigest = contactsDigest))
     }
 
     suspend fun receive(frame: String): Directive = session.onFrame(frame)
 
     fun upserts(): List<JSONObject> = sink.ofType("message.upsert")
     fun reports(): List<JSONObject> = sink.ofType("command.report")
+    fun contactFrames(): List<JSONObject> = sink.ofType("contacts.snapshot")
 
     /** Raw frame text of every `message.upsert`, for byte-identity checks across connections. */
     fun upsertFrames(): List<String> = sink.frames.filter { JSONObject(it).optString("type") == "message.upsert" }

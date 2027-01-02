@@ -82,10 +82,11 @@ type helloAckSIM struct {
 
 // helloResult is the committed outcome of a hello.
 type helloResult struct {
-	Ack         int64
-	WindowStart time.Time
-	SIMs        []helloAckSIM
-	Known       map[string]bool
+	Ack            int64
+	WindowStart    time.Time
+	SIMs           []helloAckSIM
+	Known          map[string]bool
+	ContactsDigest string
 }
 
 func cleanText(value string, max int) bool {
@@ -193,6 +194,9 @@ func (v *Vault) processHello(ctx context.Context, phone DevicePrincipal, hello h
 			nowText, id, phone.UserID, phone.DeviceID); err != nil {
 			return helloResult{}, err
 		}
+	}
+	if result.ContactsDigest, err = contactsDigestTx(ctx, tx, phone); err != nil {
+		return helloResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return helloResult{}, err

@@ -20,6 +20,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 COPY portal/ ./portal/
+COPY mcp_app/dist/ ./mcp_app/dist/
 COPY cmd/handsetbridge-gateway/*.go ./cmd/handsetbridge-gateway/
 ENV CGO_ENABLED=1 \
     CGO_CFLAGS="-I/opt/vault/include" \
@@ -32,6 +33,7 @@ FROM test AS build
 ARG VERSION=dev
 COPY --from=check /native/LICENSE.md /out/licenses/sqlcipher/LICENSE.md
 COPY --from=check /native/SQLITE_LICENSE.md /out/licenses/sqlite/SQLITE_LICENSE.md
+COPY mcp_app/dist/THIRD_PARTY_NOTICES.md /out/licenses/mcp-app/THIRD_PARTY_NOTICES.md
 RUN go build -tags 'libsqlite3 sqlite_omit_load_extension' \
     -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/handsetbridge-gateway ./cmd/handsetbridge-gateway \
     && cp "$(go env GOROOT)/LICENSE" /out/licenses/go-LICENSE \

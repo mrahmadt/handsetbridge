@@ -21,10 +21,17 @@ type handlerConfig struct {
 	hub           hubConfig
 	pairAttempts  int
 	pairingWindow time.Duration
+	contacts      ContactRepository
 }
 
 func defaultHandlerConfig() handlerConfig {
 	return handlerConfig{version: "dev", hub: defaultHubConfig(), pairAttempts: defaultPairingAttempts, pairingWindow: defaultPairingWindow}
+}
+
+// WithContacts serves the contact tools, names on message results and sends
+// by contact name. Without it those features are absent.
+func WithContacts(contacts ContactRepository) HandlerOption {
+	return func(c *handlerConfig) { c.contacts = contacts }
 }
 
 // WithVersion reports the same build version during MCP initialization as the CLI.

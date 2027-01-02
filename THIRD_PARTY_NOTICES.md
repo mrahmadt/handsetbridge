@@ -2,9 +2,10 @@
 
 HandsetBridge's own code is licensed under the [Apache License 2.0](LICENSE).
 The distributed binaries also contain the third-party components below, each
-under its own license. Licenses are taken from the upstream Maven POMs, the Go
-module sources and the SQLCipher source tree; this list was generated for
-version 1.0.0-rc.2 and is regenerated for each release.
+under its own license. Licenses are taken from the upstream Maven POMs, Go
+module sources, npm package notices and the SQLCipher source tree. The MCP Apps
+UI's bundled npm dependency notices are generated at build time and shipped in
+the gateway image.
 
 ## Gateway container image
 
@@ -19,6 +20,7 @@ the build (`gateway/Dockerfile`).
 | SQLite (inside SQLCipher) | bundled | Public domain |
 | github.com/mattn/go-sqlite3 | 1.14.55 | MIT |
 | github.com/modelcontextprotocol/go-sdk | 1.9.1 | Apache-2.0 and MIT (upstream transition terms) |
+| MCP Apps UI (`@modelcontextprotocol/ext-apps` and bundled imports) | ext-apps 2.2.0; transitive versions in `gateway/mcp_app/package-lock.json` | See `/usr/share/licenses/handsetbridge-gateway/mcp-app/THIRD_PARTY_NOTICES.md` in the image |
 | github.com/coder/websocket | 1.8.17 | ISC |
 | github.com/pquerna/otp | 1.5.0 | Apache-2.0 |
 | github.com/boombuler/barcode | 1.2.0 | MIT |

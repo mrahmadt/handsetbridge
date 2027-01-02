@@ -273,3 +273,70 @@ func TestOwnerAppAndPhoneLifecycleWithoutSMSData(t *testing.T) {
 		t.Fatal("revoked phone still valid")
 	}
 }
+
+func TestMCPAppsToggleIsClientWideAndSurvivesRotation(t *testing.T) {
+	b := newOwnerBrowser(t)
+	setupToken := b.setup()
+	b.post("enroll", signIn{
+		Token: setupToken, Password: "synthetic owner password", Code: b.code(),
+	}, 200)
+
+	app := appPolicy{Name: "Search agent", Grants: []string{"metadata", "bodies"}, AllPhones: true}
+	var first, second struct{ Token string }
+	if err := json.Unmarshal(b.post("save-app", app, 200), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b.post("save-app", app, 200), &second); err != nil {
+		t.Fatal(err)
+	}
+	firstID, _, ok := parseAPIKey(first.Token)
+	if !ok {
+		t.Fatal("first API key was invalid")
+	}
+
+	readState := func(want bool) {
+		t.Helper()
+		var state struct {
+			Apps []struct {
+				KeyID          string `json:"key_id"`
+				MCPAppsEnabled bool   `json:"mcp_apps_enabled"`
+			} `json:"apps"`
+		}
+		if err := json.Unmarshal(b.post("state", nil, 200), &state); err != nil {
+			t.Fatal(err)
+		}
+		if len(state.Apps) != 2 {
+			t.Fatalf("got %d apps, want 2", len(state.Apps))
+		}
+		for _, record := range state.Apps {
+			if record.MCPAppsEnabled != want {
+				t.Fatalf("app %s mcp_apps_enabled=%t, want %t", record.KeyID, record.MCPAppsEnabled, want)
+			}
+		}
+	}
+
+	readState(false)
+	b.post("set-mcp-apps", map[string]any{"id": firstID, "enabled": true}, 200)
+	readState(true)
+
+	var rotated struct{ Token string }
+	if err := json.Unmarshal(b.post("rotate", map[string]string{"id": firstID}, 200), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	rotatedID, _, ok := parseAPIKey(rotated.Token)
+	if !ok || rotatedID != firstID {
+		t.Fatal("rotation unexpectedly changed the API key identity")
+	}
+	readState(true)
+
+	b.post("set-mcp-apps", map[string]any{"id": firstID, "enabled": false}, 200)
+	readState(false)
+	if count := queryInt(t, b.a.v, `SELECT count(*) FROM vault.admin_events
+		WHERE user_id=? AND action IN ('MCP Apps enabled','MCP Apps disabled')`, ownerID); count != 2 {
+		t.Fatalf("got %d MCP Apps audit events, want 2", count)
+	}
+
+	if _, ok, err := authenticateAPIKey(b.t.Context(), b.a.v, second.Token, b.now); err != nil || !ok {
+		t.Fatalf("second client key should remain valid: ok=%t err=%v", ok, err)
+	}
+}

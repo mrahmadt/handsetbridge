@@ -158,7 +158,7 @@ const time = raw => raw ? new Date(raw).toLocaleString(undefined, {dateStyle: "m
 const active = app => !app.revoked && (!app.expires_at || Date.parse(app.expires_at) > Date.now());
 const eligible = phone => !["restore-required", "revoked"].includes(phone.sync_state);
 const simName = sim => [sim.display_name || sim.carrier || "SIM", sim.slot >= 0 ? `slot ${sim.slot + 1}` : "", sim.active ? "" : "inactive"].filter(Boolean).join(" · ");
-const grants = {metadata: "Metadata", bodies: "Read content", send: "Send"};
+const grants = {metadata: "Metadata", bodies: "Read content", send: "Send", contacts: "Contacts"};
 const permissions = app => app.grants.map(g => grants[g]).join(", ") || "None";
 const appsFor = phone => state.apps.filter(app => active(app) && (app.all_phones || app.scope?.some(t => t.device_id === phone.device_id)));
 const status = (text, cls = "") => el("span", text, `state ${cls}`);
@@ -323,6 +323,7 @@ function editApp(app, selected) {
   const meta = checkbox(actions, "List phones and message metadata", app ? app.grants.includes("metadata") : true);
   const bodies = checkbox(actions, "Read and search message content", app?.grants.includes("bodies"));
   const send = checkbox(actions, "Request sends and track their status", app?.grants.includes("send"));
+  const contacts = checkbox(actions, "Read contacts shared from the phone, show names on messages, and send by contact name", app?.grants.includes("contacts"));
   const targets = el("fieldset");
   targets.append(el("legend", "Phone access"));
   const all = checkbox(targets, "All current and future phones and SIMs", app?.all_phones);
@@ -368,12 +369,12 @@ function editApp(app, selected) {
   }
   const originalExpiry = expiry.value;
   submit(form, app ? "Save access" : "Create API key", async () => {
-    if (!meta.checked && !send.checked) throw new Error("Select at least one permission.");
+    if (!meta.checked && !send.checked && !contacts.checked) throw new Error("Select at least one permission.");
     const scope = all.checked ? [] : options.filter(([input]) => input.checked && !input.disabled).map(([, target]) => target);
     if (!all.checked && !scope.length) throw new Error("Select at least one phone or SIM.");
     const result = await call("save-app", {
       key_id: app?.key_id || "", name: name.value, scope, all_phones: all.checked,
-      grants: [meta.checked && "metadata", bodies.checked && "bodies", send.checked && "send"].filter(Boolean),
+      grants: [meta.checked && "metadata", bodies.checked && "bodies", send.checked && "send", contacts.checked && "contacts"].filter(Boolean),
       expires_at: expiry.value === originalExpiry ? app?.expires_at || "" : expiry.value ? new Date(expiry.value).toISOString() : "",
       max_per_hour: send.checked ? Number(cap.value) : 0
     });
@@ -461,6 +462,27 @@ function appRecord(app) {
       button("View phone", () => { location.hash = `phones/${encodeURIComponent(phone.device_id)}`; }, "link")));
   }
   if (active(app)) {
+    const appSetting = el("label", "", "check");
+    const appToggle = el("input");
+    appToggle.type = "checkbox";
+    appToggle.checked = app.mcp_apps_enabled;
+    appToggle.setAttribute("aria-label", "Enable the MCP Apps conversation excerpt for this app");
+    appToggle.onchange = () => {
+      const enabled = appToggle.checked;
+      run(appToggle, async () => {
+        try {
+          await call("set-mcp-apps", {id: app.key_id, enabled});
+          await refresh();
+          announce(enabled ? "MCP Apps UI enabled for this app." : "MCP Apps UI disabled for this app.");
+        } catch (error) {
+          appToggle.checked = !enabled;
+          throw error;
+        }
+      });
+    };
+    appSetting.append(appToggle, el("span", "Enable MCP Apps conversation excerpt"));
+    detail.append(group("actions", appSetting),
+      el("small", "Applies to every API key for this app. Standard MCP search results remain available."));
     detail.append(group("actions", button("Edit access", () => editApp(app), "primary"),
       button("Rotate key", () => confirmAction("Rotate API key?", `The old key for ${app.name} will stop working immediately. Update the app with the new key.`, "Rotate key", "rotate", {id: app.key_id})),
       button("Revoke key", () => confirmAction("Revoke API key?", `${app.name} will lose API, MCP and webhook access with this key. This cannot be undone.`, "Revoke key", "revoke-app", {id: app.key_id}), "danger")),
@@ -470,6 +492,7 @@ function appRecord(app) {
     group("", el("strong", app.name), el("small", app.key_id)),
     active(app) ? status("Active", "good") : status(app.revoked ? "Revoked" : "Expired", "warn"),
     cell("Permissions", permissions(app)), cell("Access", app.all_phones ? "All phones" : count(phones.length, "phone")),
+    cell("MCP Apps UI", app.mcp_apps_enabled ? "Enabled" : "Off"),
     cell("Expires", app.expires_at ? new Date(app.expires_at).toLocaleDateString() : "Never")
   ], detail);
 }
@@ -477,7 +500,7 @@ function appsPage() {
   view.append(group("title", intro("Apps", "Manage access to the JSON API, MCP and webhooks. Open an app to configure its receiver."),
     group("row", button("Refresh", () => refresh()), button("Add app", () => editApp(), "primary"))));
   if (state.apps.length) {
-    const rows = list("apps", ["App and key ID", "Key status", "Permissions", "Access", "Expires"]);
+    const rows = list("apps", ["App and key ID", "Key status", "Permissions", "Access", "MCP Apps UI", "Expires"]);
     rows.append(...state.apps.map(appRecord));
     view.append(rows);
   } else {

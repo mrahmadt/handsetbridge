@@ -23,6 +23,7 @@ type phoneSession interface {
 	processHello(context.Context, DevicePrincipal, helloFrame) (helloResult, error)
 	ingestFrames(context.Context, DevicePrincipal, []PhoneFrame) (int64, error)
 	completeSync(context.Context, DevicePrincipal, time.Time) error
+	replaceContacts(context.Context, DevicePrincipal, string, []PhoneContact) error
 	recordReceived(context.Context, DevicePrincipal, string) error
 	recordDeliveryReportDetailed(context.Context, DevicePrincipal, string, string, deliveryReport, reportDetails) (SendCommand, error)
 	backlog(context.Context, DevicePrincipal) (deviceBacklog, error)
@@ -243,6 +244,16 @@ type phoneConn struct {
 	// Touched only by the connection's own goroutine.
 	streamID string
 	ackSeq   int64
+	contacts *contactStage
+}
+
+// contactStage buffers the chunks of one contacts.snapshot until its final
+// chunk arrives; a dropped connection discards it.
+type contactStage struct {
+	snapshotID string
+	next       int
+	keys       map[string]struct{}
+	contacts   []PhoneContact
 }
 
 // terminate performs the close handshake once and stops the connection. The
@@ -412,7 +423,8 @@ func (c *phoneConn) handshake(frames <-chan inbound) bool {
 	err = c.write(helloAckFrame{
 		Version: 1, Type: "hello_ack", StreamID: hello.StreamID, Ack: result.Ack,
 		ServerTime: time.Now().UTC(), WindowStart: result.WindowStart, SIMs: result.SIMs,
-		Limits: helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
+		Limits:   helloLimits{MaxSendsPerHour: c.hub.cfg.maxSendsPerHour},
+		Features: helloAckFeatures{Contacts: &contactsFeature{Digest: result.ContactsDigest}},
 	})
 	if err != nil {
 		return false
@@ -582,6 +594,10 @@ func (c *phoneConn) run(frames <-chan inbound) {
 			if !c.handleReport(frame) {
 				return
 			}
+		case contactsSnapshotFrame:
+			if !c.handleContacts(frame) {
+				return
+			}
 		default:
 			c.fatal("INVALID_FRAME", "unexpected frame")
 			return
@@ -598,6 +614,44 @@ func (c *phoneConn) handleUpserts(batch []PhoneFrame) bool {
 		}
 	}
 	return c.failure(err)
+}
+
+func (c *phoneConn) handleContacts(frame contactsSnapshotFrame) bool {
+	if frame.Chunk == 0 {
+		c.contacts = &contactStage{snapshotID: frame.SnapshotID, keys: make(map[string]struct{})}
+	}
+	stage := c.contacts
+	if stage == nil || stage.snapshotID != frame.SnapshotID || frame.Chunk != stage.next {
+		c.fatal("INVALID_FRAME", "contact snapshot chunks are out of order")
+		return false
+	}
+	stage.next++
+	for _, contact := range frame.Contacts {
+		if _, duplicate := stage.keys[contact.ContactKey]; duplicate || len(stage.contacts) >= maxContactsPerSnapshot {
+			c.fatal("INVALID_FRAME", "contact snapshot rejected")
+			return false
+		}
+		stage.keys[contact.ContactKey] = struct{}{}
+		stage.contacts = append(stage.contacts, contact)
+	}
+	if !frame.Final {
+		return true
+	}
+	c.contacts = nil
+	digest := frame.Digest
+	if len(stage.contacts) == 0 {
+		digest = ""
+	} else if digest == "" {
+		c.fatal("INVALID_FRAME", "contact snapshot digest is required")
+		return false
+	}
+	if !c.failure(c.hub.repo.replaceContacts(c.ctx, c.principal, digest, stage.contacts)) {
+		return false
+	}
+	c.log.Info("contacts synced", "device_id", c.principal.DeviceID, "count", len(stage.contacts))
+	return c.write(contactsAckFrame{
+		Version: 1, Type: "contacts.ack", SnapshotID: frame.SnapshotID, Digest: digest, Count: len(stage.contacts),
+	}) == nil
 }
 
 func (c *phoneConn) handleReport(frame commandReportFrame) bool {

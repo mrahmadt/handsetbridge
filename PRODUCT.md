@@ -41,7 +41,9 @@ message browsing, recipients or sending.
   and Android Keystore are the approved production direction.
 - Pairing selects a message history window, defaulting to 90 days.
 - The app never becomes the default SMS app and must not request that role.
-- MMS, RCS, contact names, phone-hosted MCP and FCM are outside v1. Screen
+- MMS, RCS, contact editing, phone-hosted MCP and FCM are outside v1. Contacts
+  are an opt-in, read-only mirror (off by default, its own app permission), used
+  for names on messages and for sending by name. Screen
   recording is prohibited. The app has no notification listener or
   Accessibility service.
 - SMS send and unattended dispatch require explicit authorization and safeguards.

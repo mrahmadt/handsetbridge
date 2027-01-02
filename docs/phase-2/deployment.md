@@ -322,6 +322,13 @@ Pairing is complete. Only create a key if an app or AI client needs access.
    portal shows it only once. [Connect the app](#6-connect-an-app) using the
    JSON API or MCP.
 
+For MCP clients that support MCP Apps, the owner can enable **MCP Apps
+conversation excerpt** on that app's row. It is off by default and follows the
+app identity across key rotation. The read-only view can show a search match
+and, on request, nearby messages through the existing read permission; it adds
+no send controls or grants. Disabling it or using a client without MCP Apps
+support leaves normal MCP search results available.
+
 Both views edit the same policy. **Rotate key** replaces the secret immediately
 without changing the key ID, history or budget. **Revoke key** retires it
 permanently. **Audit log** shows the latest 200 management events (2,000
@@ -525,6 +532,7 @@ docker compose exec gateway handsetbridge-gateway create-pairing-code \
 | `metadata` | Device list, SIM inventory, conversation and message metadata. |
 | `bodies` | Alongside `metadata`, permits SMS text in reads and full-text search. |
 | `send` | `handsetbridge_send_sms`, status and cancel. **Costs money**; give it only to clients you trust. |
+| `contacts` | Contacts the user shares from the phone (read-only): `handsetbridge_search_contacts`, `handsetbridge_get_contact`, contact names on message results, and `contact` in `handsetbridge_send_sms`. Off by default. Works only while Share contacts is on in the phone app. |
 
 Specifying a SIM excludes other SIMs and unknown-SIM history. Whole-phone
 access includes unknown-SIM history and future SIMs on that phone. All-phone
@@ -553,7 +561,7 @@ docker compose exec gateway handsetbridge-gateway list-devices \
 
 For a normal app, use `POST /api/v1/list_devices` with `{}`, a bearer key and
 `Content-Type: application/json`. No MCP client is required. See the
-[API reference](api.md) for examples, all seven operations and error codes.
+[API reference](api.md) for examples, all nine operations and error codes.
 
 Point an MCP client at `https://gateway.example.com/mcp` with the header
 `Authorization: Bearer <api key>`. The server speaks stateless Streamable HTTP
@@ -569,7 +577,11 @@ HB_API_KEY=... python3 scripts/mcp_call.py --origin https://gateway.example.com 
 Tools: `handsetbridge_list_devices`, `handsetbridge_list_conversations`,
 `handsetbridge_read_messages`, `handsetbridge_search_messages`,
 `handsetbridge_send_sms`, `handsetbridge_get_send_status`,
-`handsetbridge_cancel_send`.
+`handsetbridge_cancel_send`, `handsetbridge_search_contacts`,
+`handsetbridge_get_contact`.
+
+MCP Apps-capable clients may show the optional Conversation excerpt view for
+search results when the owner has enabled it for that app in the portal.
 
 ## Operating it
 
@@ -591,8 +603,9 @@ Tools: `handsetbridge_list_devices`, `handsetbridge_list_conversations`,
   and marks pending sends `outcome-unknown`; phones must be paired again.
   Run `setup-admin` to enroll the owner again. See the gateway README.
 - **Upgrades:** take a backup with the old binary, then rebuild and restart
-  without running `init` again. Migration to schema v10 is automatic; existing
-  v9 messages become SMS. Webhooks are off until you add one to an app. Restart paginated reads without old
+  without running `init` again. Migrations through schema v11 are automatic;
+  MCP Apps UI remains off for existing apps. Existing v9 messages become SMS.
+  Webhooks are off until you add one to an app. Restart paginated reads without old
   cursors. A gateway refuses a database newer than itself.
 - **Logs** carry device and command IDs only, never SMS content, recipients or
   tokens. Keep them anyway under normal access control.

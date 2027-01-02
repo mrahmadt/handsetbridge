@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,7 @@ import io.github.mrahmadt.handsetbridge.R
 import io.github.mrahmadt.handsetbridge.app.BridgeSettings
 import io.github.mrahmadt.handsetbridge.net.ConnectionPhase
 import io.github.mrahmadt.handsetbridge.net.LocalNetwork
+import io.github.mrahmadt.handsetbridge.sync.GatewayContacts
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -106,13 +108,22 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
     var permissionEpoch by remember { mutableIntStateOf(0) }
     var confirmUnpair by remember { mutableStateOf(false) }
     var confirmSending by remember { mutableStateOf(false) }
+    var confirmContacts by remember { mutableStateOf(false) }
+    var pendingShareContacts by rememberSaveable { mutableStateOf(false) }
 
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        pendingPermission?.let(viewModel::onPermissionResult)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (pendingShareContacts) {
+            pendingShareContacts = false
+            viewModel.onPermissionResult(Manifest.permission.READ_CONTACTS)
+            viewModel.onShareContactsPermission(granted)
+        } else {
+            pendingPermission?.let(viewModel::onPermissionResult)
+        }
         permissionEpoch += 1
     }
 
     val specs = remember(state.grants) { permissionSpecs(state.grants) }
+    val contactsSpec = specs.first { it.permission == Manifest.permission.READ_CONTACTS }
 
     LaunchedEffect(Unit) {
         // Android hides the foreground-service notification until this is granted, so ask once up front.
@@ -181,6 +192,12 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 state = state,
                 onToggle = { enable -> if (enable) confirmSending = true else viewModel.setAllowRemoteSending(false) },
                 onLimit = viewModel::setHourlyLimit,
+            )
+
+            SectionHeader("Contacts")
+            ContactsSection(
+                state = state,
+                onToggle = { enable -> if (enable) confirmContacts = true else viewModel.setShareContacts(false) },
             )
 
             SectionHeader("Recent sends")
@@ -255,6 +272,35 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
         )
     }
 
+    if (confirmContacts) {
+        AlertDialog(
+            onDismissRequest = { confirmContacts = false },
+            title = { Text("Share contacts with your gateway?") },
+            text = {
+                Text(
+                    "HandsetBridge will upload the names, phone numbers, emails and organizations in your contacts " +
+                        "and keep them up to date. Notes, photos and addresses are never sent, and your contacts on " +
+                        "this phone are never changed. Turn this off at any time to remove the copy from your gateway.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmContacts = false
+                    val spec = contactsSpec
+                    when {
+                        state.grants.readContacts -> viewModel.setShareContacts(true)
+                        permanentlyDenied(spec) -> rationale = spec
+                        else -> {
+                            pendingShareContacts = true
+                            proceed(spec)
+                        }
+                    }
+                }) { Text("Share contacts") }
+            },
+            dismissButton = { TextButton(onClick = { confirmContacts = false }) { Text("Cancel") } },
+        )
+    }
+
     if (confirmUnpair) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
@@ -263,7 +309,12 @@ fun DashboardScreen(viewModel: BridgeViewModel, paired: AppScreen.Paired, modifi
                 Text(
                     "This disconnects from the gateway and erases the saved pairing and all local sync data from " +
                         "this phone. Messages on the phone and on the gateway are not deleted. You will need a new " +
-                        "pairing code to connect again.",
+                        "pairing code to connect again." +
+                        if (state.settings.shareContacts) {
+                            " Contacts already shared stay on the gateway; turn off Share contacts first to remove them."
+                        } else {
+                            ""
+                        },
                 )
             },
             confirmButton = {
@@ -307,6 +358,16 @@ private fun permissionSpecs(grants: Grants): List<PermissionSpec> = buildList {
             "This lets HandsetBridge send the text messages your gateway dispatches. It is used only while Remote " +
                 "sending is switched on, and sending can cost money on your plan.",
             grants.sendSms,
+        ),
+    )
+    add(
+        PermissionSpec(
+            Manifest.permission.READ_CONTACTS, Need.RUNTIME, "Contacts",
+            "Needed only when Share contacts is on.",
+            "This lets HandsetBridge read the names, phone numbers, emails and organizations in your contacts so it " +
+                "can share them with your gateway. It is used only while Share contacts is switched on. It never " +
+                "changes your contacts and never reads notes, photos or addresses.",
+            grants.readContacts,
         ),
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -565,6 +626,57 @@ private fun SendingSection(state: DashboardState, onToggle: (Boolean) -> Unit, o
         },
         colors = transparentItem(),
     )
+}
+
+@Composable
+private fun ContactsSection(state: DashboardState, onToggle: (Boolean) -> Unit) {
+    val enabled = state.settings.shareContacts
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Text(
+            "Shares names, phone numbers, emails and organizations so your gateway can show who a number belongs " +
+                "to. Notes, photos and addresses are never shared, and your contacts are read-only here. Apps " +
+                "connected to your gateway see them only if you grant them the Contacts permission in the portal. " +
+                "Turning this off removes the copy from your gateway.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+    ListItem(
+        headlineContent = { Text("Share contacts with your gateway") },
+        supportingContent = { Text(contactsStatusLine(state)) },
+        trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
+        colors = transparentItem(),
+        modifier = Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle),
+    )
+}
+
+private fun contactsStatusLine(state: DashboardState): String {
+    val contacts = state.contacts
+    return when {
+        !state.settings.shareContacts -> "Off. No contacts are shared."
+        !state.grants.readContacts ->
+            "Permission needed. Allow Contacts under Permissions above, or sharing stays paused."
+        state.connection.phase != ConnectionPhase.ONLINE -> "On. Contacts sync when the phone is connected."
+        contacts.gateway == GatewayContacts.UNSUPPORTED ->
+            "Gateway update needed. Your gateway does not support contacts yet."
+        contacts.readFailed -> "Could not read your contacts. Will try again."
+        contacts.sharedCount != null -> {
+            val count = contacts.sharedCount
+            val noun = if (count == 1) "contact" else "contacts"
+            val at = contacts.sharedAtMs?.let {
+                ", updated " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            }.orEmpty()
+            "Shared %,d %s%s.".format(count, noun, at)
+        }
+        else -> "On. Sharing starts shortly."
+    }
 }
 
 @Composable

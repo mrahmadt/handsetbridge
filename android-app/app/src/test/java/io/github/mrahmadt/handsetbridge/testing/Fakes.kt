@@ -9,10 +9,14 @@ import io.github.mrahmadt.handsetbridge.data.StoreTx
 import io.github.mrahmadt.handsetbridge.data.SyncedSource
 import io.github.mrahmadt.handsetbridge.net.Clock
 import io.github.mrahmadt.handsetbridge.protocol.SimInfo
+import io.github.mrahmadt.handsetbridge.protocol.SourceChannel
+import io.github.mrahmadt.handsetbridge.protocol.SourceContact
 import io.github.mrahmadt.handsetbridge.send.DevicePermissions
 import io.github.mrahmadt.handsetbridge.send.FrameSink
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
 import io.github.mrahmadt.handsetbridge.send.SmsSender
+import io.github.mrahmadt.handsetbridge.sync.ContactsPolicy
+import io.github.mrahmadt.handsetbridge.sync.ContactsSource
 import io.github.mrahmadt.handsetbridge.sync.ProviderSms
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
 import io.github.mrahmadt.handsetbridge.sync.SmsSource
@@ -229,20 +233,46 @@ class FakeSmsSender : SmsSender {
 class FakePolicy(
     var sending: Boolean = true,
     var limit: Int = 30,
-) : SendPolicy {
+    var shareContacts: Boolean = false,
+) : SendPolicy, ContactsPolicy {
     override fun allowRemoteSending(): Boolean = sending
     override fun hourlyLimit(): Int = limit
+    override fun shareContacts(): Boolean = shareContacts
 }
 
 class FakePermissions(
     var readSms: Boolean = true,
     var sendSms: Boolean = true,
     var readPhoneState: Boolean = true,
+    var readContacts: Boolean = true,
 ) : DevicePermissions {
     override fun canReadSms(): Boolean = readSms
     override fun canSendSms(): Boolean = sendSms
     override fun canReadPhoneState(): Boolean = readPhoneState
+    override fun canReadContacts(): Boolean = readContacts
 }
+
+/** The phone's address book as a mutable list; [reads] counts provider queries. */
+class FakeContactsSource(
+    var readable: Boolean = true,
+    var contacts: List<SourceContact> = emptyList(),
+) : ContactsSource {
+    var reads = 0
+        private set
+    var failWith: RuntimeException? = null
+
+    override fun canRead(): Boolean = readable
+
+    override suspend fun read(): List<SourceContact> {
+        reads++
+        failWith?.let { throw it }
+        return contacts
+    }
+}
+
+/** A contact with one number, for tests that only care about the set changing. */
+fun sourceContact(id: Long, name: String = "Person $id", number: String = "+1555010$id") =
+    SourceContact(id = id, displayName = name, numbers = listOf(SourceChannel(number, "mobile")))
 
 class FakeSims(var sims: List<SimInfo> = listOf(SIM_A)) : SimInventory {
     private val listeners = mutableListOf<() -> Unit>()

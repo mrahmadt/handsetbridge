@@ -61,6 +61,37 @@ func foreignKeyViolations(t *testing.T, vault *Vault) int {
 	return count
 }
 
+func TestMCPAppsPolicyMigrationDefaultsOff(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	key := bytes.Repeat([]byte{0x42}, 32)
+	legacy := legacyVault(t, path, key, 10)
+	if err := legacy.CreateUser(ctx, "user"); err != nil {
+		t.Fatal(err)
+	}
+	record, _, err := NewAPIKey("user", "search-agent", []string{"metadata", "bodies"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.StoreAPIKey(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	vault, err := OpenVault(ctx, path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vault.Close()
+	migrated, found, err := vault.LookupAPIKey(ctx, record.KeyID)
+	if err != nil || !found || migrated.MCPAppsEnabled {
+		t.Fatalf("migrated key policy should default off: found=%t enabled=%t err=%v",
+			found, migrated.MCPAppsEnabled, err)
+	}
+}
+
 func TestDeliveryMigrationPreservesQueuedIntentAndHistory(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.db")
@@ -159,6 +190,10 @@ func TestVaultMigratesVersionSixLedgerAndEnablesOnlineSends(t *testing.T) {
 	defer vault.Close()
 	if got := queryInt(t, vault, "PRAGMA vault.user_version"); got != vaultSchemaVersion {
 		t.Fatalf("schema version %d, want %d", got, vaultSchemaVersion)
+	}
+	if tables := queryInt(t, vault, `SELECT count(*) FROM vault.sqlite_master WHERE type='table' AND
+		name IN ('contacts', 'contact_numbers', 'contact_emails', 'contact_syncs')`); tables != 4 {
+		t.Fatalf("migration created %d of the 4 contact tables", tables)
 	}
 	if rows := foreignKeyViolations(t, vault); rows != 0 {
 		t.Fatalf("migration left %d dangling foreign keys", rows)

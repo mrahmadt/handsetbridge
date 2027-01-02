@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light;
+  --paper: var(--color-background-primary, #f2f8fa);
+  --surface: var(--color-background-secondary, #fff);
+  --ink: var(--color-text-primary, #122e51);
+  --sub: var(--color-text-secondary, #50657d);
+  --line: var(--color-border-primary, #d6e0e9);
+  --incoming: #eaf0f6;
+  --outgoing: #e3f5ef;
+  --accent: #006653;
+  --mark: #dff5ee;
+  --danger: #822523;
+  font: 16px/1.5 ui-sans-serif, system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: #8096ae transparent;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111a23;
+  --surface: #182633;
+  --ink: #edf5f5;
+  --sub: #b6c7d1;
+  --line: #3a4d5c;
+  --incoming: #243744;
+  --outgoing: #164238;
+  --accent: #79ecd4;
+  --mark: #24574c;
+  --danger: #ffb4a9;
+}
+
+* { box-sizing: border-box }
+body { margin: 0; min-width: 280px; overflow-wrap: anywhere; background: var(--paper); color: var(--ink) }
+::selection { background: #acebdd; color: #122e51 }
+:focus-visible { outline: 3px solid #cd7518; outline-offset: 3px }
+main { width: min(940px, 100%); margin: 0 auto; padding: clamp(22px, 5vw, 58px) clamp(16px, 4vw, 36px) 48px }
+.page-head { margin-bottom: 24px }
+.eyebrow { margin: 0 0 8px; color: var(--sub); font-size: .82rem; font-weight: 650 }
+h1 { margin: 0; max-width: 22ch; font-size: clamp(1.65rem, 4vw, 2rem); line-height: 1.18; letter-spacing: -.025em }
+#status { margin: 0 0 18px; color: var(--sub); font-size: .94rem }
+#status:empty { display: none }
+.search-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 0 0 12px }
+.search-summary strong { font-size: .95rem }
+.search-query { color: var(--sub); overflow-wrap: anywhere }
+.thread { margin: 0 0 18px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface) }
+.thread-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--line) }
+.thread-address { margin: 0; font-size: 1.02rem; font-weight: 700 }
+.thread-meta { margin: 3px 0 0; color: var(--sub); font-size: .78rem }
+.match-count { flex: none; color: var(--accent); font-size: .78rem; font-weight: 700 }
+.messages { padding: 14px clamp(14px, 4vw, 24px); background: color-mix(in srgb, var(--paper) 48%, var(--surface)) }
+.message { width: min(76%, 46rem); margin: 10px 0; padding: 12px 15px; border-radius: 12px; background: var(--incoming); white-space: normal }
+.message.outgoing { margin-left: auto; background: var(--outgoing) }
+.message.match { border: 1px solid #79cbb6; background: var(--surface) }
+.message-label { margin: 0 0 4px; color: var(--accent); font-size: .68rem; font-weight: 750; letter-spacing: .035em; text-transform: uppercase }
+.message-body { margin: 0; color: var(--ink); font-size: .94rem; white-space: pre-wrap }
+.message-body mark { border-radius: 3px; padding: 1px 3px; background: var(--mark); color: var(--accent) }
+.stamp { margin: 6px 0 0; color: var(--sub); font-size: .72rem }
+.match-result > button { margin: 0 0 8px 6px }
+.match-result + .match-result { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line) }
+.thread-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 20px }
+.thread-foot p { margin: 0; color: var(--sub); font-size: .76rem }
+button { min-height: 42px; padding: 8px 13px; border: 1px solid #a9bdc9; border-radius: 7px; background: var(--surface); color: var(--accent); font: inherit; font-size: .86rem; font-weight: 650; cursor: pointer }
+button:hover { background: var(--outgoing); border-color: var(--accent) }
+button:disabled { opacity: .6; cursor: wait }
+.nearby { padding: 14px clamp(14px, 4vw, 24px); border-top: 1px solid var(--line); background: var(--surface) }
+.nearby h3 { margin: 0 0 4px; font-size: .9rem }
+.nearby-note { margin: 0; color: var(--sub); font-size: .84rem }
+.nearby .messages { margin-top: 10px; padding: 8px 0 0; background: transparent }
+.nearby .message { width: min(76%, 46rem) }
+.nearby [role="alert"] { color: var(--danger) }
+
+@media (max-width: 520px) {
+  .thread-head { align-items: flex-start; padding: 14px 15px }
+  .message, .nearby .message { width: 90% }
+  .thread-foot { align-items: flex-start; padding: 12px 15px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thread { animation: arrive .18s ease-out }
+  @keyframes arrive { from { transform: translateY(4px); opacity: .7 } }
+}

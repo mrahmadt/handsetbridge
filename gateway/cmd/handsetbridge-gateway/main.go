@@ -297,7 +297,7 @@ func createAPIKey(args []string, stdout io.Writer) error {
 	dbPath := flags.String("db", "", "encrypted database path")
 	keyPath := flags.String("key-file", "", "private database key file")
 	clientName := flags.String("client-name", "", "human-readable client name")
-	grantsValue := flags.String("grants", "metadata", "comma-separated grants: metadata,bodies,send")
+	grantsValue := flags.String("grants", "metadata", "comma-separated grants: metadata,bodies,send,contacts")
 	expiresIn := flags.Duration("expires-in", 0, "optional expiry duration, for example 720h")
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -524,7 +524,7 @@ func serve(args []string, stderr io.Writer) error {
 	defer vault.Close()
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	logger.Info("starting HandsetBridge gateway", "version", version)
-	options := []gateway.HandlerOption{gateway.WithVersion(version), gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx)}
+	options := []gateway.HandlerOption{gateway.WithVersion(version), gateway.WithMaxSendsPerHour(*maxSends), gateway.WithLogger(logger), gateway.WithBaseContext(ctx), gateway.WithContacts(vault)}
 	var admin *gateway.Admin
 	if *adminAddress != "" {
 		admin = gateway.NewAdmin(vault)
@@ -639,7 +639,7 @@ func parseGrants(value string) ([]string, error) {
 	grants := make([]string, 0, len(parts))
 	for _, part := range parts {
 		grant := strings.TrimSpace(part)
-		if grant != "metadata" && grant != "bodies" && grant != "send" {
+		if grant != "metadata" && grant != "bodies" && grant != "send" && grant != "contacts" {
 			return nil, fmt.Errorf("unsupported grant %q", grant)
 		}
 		if _, exists := seen[grant]; exists {

@@ -20,6 +20,7 @@ __pycache__/
 /android-app/app/src/devCa/res/raw/handsetbridge_dev_ca.crt
 /android-app/release-signing.properties
 /gateway/data/
+/gateway/mcp_app/node_modules/
 /gateway/secrets/
 /gateway/backups/
 /gateway/tls/

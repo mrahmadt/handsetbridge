@@ -187,7 +187,7 @@ hardware before claiming support for an architecture.
 - Sending with `allow_queue` to a device marked `restore-required` is accepted and waits until it expires.
 - A command already `submitted` is not changed by revoking the device.
 - Data written by pre-release development builds (before stable message keys) is duplicated if re-synced; fresh installs are unaffected.
-- SMS text only. No MMS, RCS or contact names. Distribution is by direct download. Google Play restricts SMS permissions.
+- SMS text only. No MMS or RCS, and contacts are read-only (no editing). Distribution is by direct download. Google Play restricts SMS permissions.
 - On Android 15 and later, an APK installed from a downloaded file needs **Allow restricted settings** once before SMS access can be granted ([steps](deployment.md#choose-permissions-and-verify-the-connection)). Google Play Protect may also ask to scan it before installing.
 - On Android 17, a gateway with a local network address needs the **Nearby devices** permission, which the app requests when pairing.
 - The portal's sign-in limit (10 attempts a minute) is shared by all clients, so anyone who can reach the private portal can slow the owner's sign-in. Keep the portal private (SSH tunnel or VPN), as documented.

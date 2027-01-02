@@ -42,10 +42,13 @@ Material 3, `minSdk` 31, `compileSdk` 37.1, `targetSdk` 37.
   read.
 - **Sends SMS on the gateway's command**, only when "Allow remote sending" is on.
   See [Send safety](#send-safety).
+- **Shares contacts read-only, only when "Share contacts with your gateway" is
+  on** (off by default). See [Contact sharing](#contact-sharing).
 - **Shows a dashboard**: connection state, last sync and backfill progress, SIMs,
-  remote-sending switch and hourly limit, recent sends (state and masked recipient,
-  never text), a permissions checklist with rationale, a battery-optimization
-  prompt, "Pause everything", and "Unpair this phone".
+  remote-sending switch and hourly limit, the contact-sharing switch and status,
+  recent sends (state and masked recipient, never text), a permissions checklist
+  with rationale, a battery-optimization prompt, "Pause everything", and "Unpair
+  this phone".
 
 ## Permissions
 
@@ -60,10 +63,11 @@ Material 3, `minSdk` 31, `compileSdk` 37.1, `targetSdk` 37.
 | `READ_SMS` (runtime) | Backfill and observe SMS. Without it nothing is uploaded. |
 | `READ_PHONE_STATE` (runtime) | SIM inventory. Without it the gateway sees no SIMs and sends are refused. |
 | `SEND_SMS` (runtime) | Only needed when remote sending is on. |
+| `READ_CONTACTS` (runtime, optional) | Only requested when you turn on **Share contacts with your gateway**. Read-only: the app never asks for `WRITE_CONTACTS`. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Lets the user exempt the app so Android does not pause the connection. |
 
-The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, contacts or
-screen recording. Each runtime permission is explained in the app before the
+The app never asks for the default-SMS role, `RECEIVE_SMS`, MMS, `WRITE_CONTACTS`
+or screen recording. Each runtime permission is explained in the app before the
 system dialog appears. On Android 15 and later, Android blocks `READ_SMS` and
 `SEND_SMS` for an app installed from a downloaded file until the owner taps
 **⋮ → Allow restricted settings** in its app info; that menu item appears only
@@ -102,6 +106,44 @@ app uploads its own outgoing copy after submit, and suppresses the provider's
 duplicate (matched by a short-lived hash of recipient and text, never stored as
 text) so the gateway receives each sent message once.
 
+## Contact sharing
+
+Sharing is **off by default** and read-only. Turning it on asks for `READ_CONTACTS`.
+Once the gateway's `hello_ack` carries `features.contacts`, the phone reads
+`ContactsContract` (`ProviderContactsSource`) and uploads a full snapshot as
+`contacts.snapshot` frames, as specified in `docs/phase-2/protocol.md`. A gateway
+that doesn't advertise `features.contacts` never receives a contact frame, and the
+dashboard says "Gateway update needed".
+
+- **What is shared:** names (display, given, family, nickname), organization and job
+  title, phone numbers and email addresses with a `mobile`, `home`, `work`, `other`
+  or custom label. Never notes, photos, addresses, birthdays or account names.
+  Contacts with neither a number nor an email are skipped.
+- **Limits** are applied by truncating or dropping, never by sending an invalid
+  frame. Text has lone surrogates replaced and control characters stripped;
+  counts and lengths follow the protocol (20,000 contacts, 20 numbers and 20 emails
+  per contact, identical numbers de-duplicated). A number or email over its
+  length limit is dropped, not shortened, because a cut value would be wrong. The
+  phone also caps one snapshot at 12 MiB and cuts the rest of the key-sorted list,
+  so OkHttp never closes a socket over an oversized send queue.
+- **Digest:** contacts are sorted by `contact_key` (`c<Contacts _ID>`) and the
+  digest is the SHA-256 of a canonical serialization of the final content, so equal
+  sets always produce the same digest. The phone sends a snapshot only when its
+  digest differs from the gateway's, which it learns from `hello_ack` and
+  `contacts.ack`. One snapshot is in flight at a time; a change made meanwhile is
+  sent after the ack.
+- **When:** after `hello_ack`, after the SMS backfill drains (contacts never delay
+  SMS sync or `sync.complete`), when the switch or the permission changes, and
+  after the address book changes (a `ContentObserver` debounced to 30 seconds). The
+  provider is read off the main thread.
+- **Turning it off**, or revoking the permission, sends an empty snapshot that
+  removes the gateway's copy. If the phone is offline at that moment, the next
+  connection sends it. Unpairing while sharing is on tells you that the gateway
+  keeps its copy until it is cleared there.
+- **Privacy:** contacts are not stored in Room or SharedPreferences (only the
+  on/off switch is), are not logged, and every class holding them has a redacting
+  `toString`.
+
 ## Pause and unpair
 
 "Pause everything" closes the connection and stops the service and sync; it
@@ -116,8 +158,9 @@ credentials and the local database.
   are disabled.
 - Synced-message map, outbox (contiguous `seq`, one persisted `event_id` per row),
   commands, and the send log: Room (`data/`), written transactionally.
-- Settings ("Allow remote sending", hourly limit, pause): `BridgeSettings`
-  (SharedPreferences).
+- Settings ("Allow remote sending", "Share contacts with your gateway", hourly
+  limit, pause): `BridgeSettings` (SharedPreferences). No contact data is stored
+  on the phone.
 
 ## Network trust
 
@@ -186,6 +229,10 @@ machines are tested without a device:
   marker, and mid-callback; rate budget; clock skew; SIM mismatch; cancel before
   and after the attempt; report retry until `command.ack`; duplicate suppression
   for the provider copy of a sent message;
+- contact snapshots: exact JSON fields, limits and sanitization, chunking by UTF-8
+  size, digest determinism, and the session rules (nothing sent while sharing is
+  off, the permission is missing or the gateway lacks `features.contacts`; send,
+  skip, clear and resend by digest; one snapshot in flight; contacts after SMS);
 - one WebSocket round trip against an OkHttp `MockWebServer` over TLS.
 
 A command for any channel other than SMS fails before it reaches the radio.
@@ -193,7 +240,8 @@ Debug and release builds run the same suite.
 
 ## Known limitations
 
-The app supports SMS only. It doesn't sync MMS, RCS or contacts.
+The app supports SMS only. It doesn't sync MMS or RCS. Contacts are shared
+read-only and one-way; the app never edits them.
 
 - Message bodies longer than 4096 characters are truncated without a signal.
 - Rows uploaded before the SIM permission or the first `hello_ack` carry an empty

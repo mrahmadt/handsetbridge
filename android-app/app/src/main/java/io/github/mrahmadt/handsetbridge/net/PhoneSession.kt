@@ -9,6 +9,7 @@ import io.github.mrahmadt.handsetbridge.protocol.SimInfo
 import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.FrameSink
 import io.github.mrahmadt.handsetbridge.send.SendPolicy
+import io.github.mrahmadt.handsetbridge.sync.ContactsSync
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
 import io.github.mrahmadt.handsetbridge.sync.MetaKeys
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
@@ -30,6 +31,9 @@ enum class Tick {
     /** Permissions or other local state changed; re-evaluate everything. */
     KICK,
     HELLO_ACK_TIMEOUT,
+
+    /** The phone's contacts changed (debounced), or the user changed the contact-sharing switch's inputs. */
+    CONTACTS_CHANGED,
 }
 
 sealed interface Directive {
@@ -66,6 +70,7 @@ class PhoneSession(
     private val status: StatusBoard,
     private val out: FrameSink,
     private val pipelineLimit: Int = PIPELINE_LIMIT,
+    private val contacts: ContactsSync? = null,
 ) {
     private var ready = false
     private var ackedThrough = 0L
@@ -119,6 +124,7 @@ class PhoneSession(
             }
             Tick.RECONCILE -> {
                 scanNeeded = true
+                contacts?.retryFailed()
                 driveSync()
             }
             Tick.HOUSEKEEPING -> {
@@ -133,9 +139,14 @@ class PhoneSession(
                 if (needsFreshHello()) {
                     Directive.Close(1000, "refresh hello", immediate = true)
                 } else {
+                    if (tick != Tick.SIMS_CHANGED) contacts?.request()
                     executor.flushReports(out, force = false)
                     driveSync()
                 }
+            }
+            Tick.CONTACTS_CHANGED -> {
+                contacts?.request()
+                driveSync()
             }
             Tick.HELLO_ACK_TIMEOUT -> Directive.Continue
         }
@@ -160,6 +171,7 @@ class PhoneSession(
         sync.adoptWindow(windowStart)
         val rebound = sync.adoptSimBindings()
         executor.onSessionStart(frame.sims)
+        contacts?.onHelloAck(frame.contactsDigest)
 
         ready = true
         scanNeeded = true
@@ -196,6 +208,10 @@ class PhoneSession(
                 executor.onCommandAck(frame, out)
                 return driveSync()
             }
+            is Inbound.ContactsAck -> {
+                contacts?.onAck(frame)
+                return driveSync()
+            }
             else -> return Directive.Continue
         }
     }
@@ -217,6 +233,19 @@ class PhoneSession(
     }
 
     private suspend fun driveSync(): Directive {
+        val sms = driveSms()
+        if (sms !is Directive.Continue) return sms
+        driveContacts()
+        return Directive.Continue
+    }
+
+    /** Contacts come after the SMS stream and wait for it to be acknowledged, so they never delay messages. */
+    private suspend fun driveContacts() {
+        val contacts = contacts ?: return
+        if (contacts.pending() && drained()) contacts.step(out)
+    }
+
+    private suspend fun driveSms(): Directive {
         pump()
         if (!sync.backfillDone()) {
             sync.runBackfill()

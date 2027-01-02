@@ -8,6 +8,7 @@ import android.net.Network
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
 import android.provider.Telephony
 import io.github.mrahmadt.handsetbridge.BuildConfig
 import io.github.mrahmadt.handsetbridge.EncryptedPairingCredentialStore
@@ -33,7 +34,11 @@ import io.github.mrahmadt.handsetbridge.send.CommandExecutor
 import io.github.mrahmadt.handsetbridge.send.CommandLedger
 import io.github.mrahmadt.handsetbridge.send.FrameSink
 import io.github.mrahmadt.handsetbridge.sync.AndroidSimInventory
+import io.github.mrahmadt.handsetbridge.sync.ContactsStatusBoard
+import io.github.mrahmadt.handsetbridge.sync.ContactsSync
+import io.github.mrahmadt.handsetbridge.sync.Debouncer
 import io.github.mrahmadt.handsetbridge.sync.MessageOutbox
+import io.github.mrahmadt.handsetbridge.sync.ProviderContactsSource
 import io.github.mrahmadt.handsetbridge.sync.ProviderSmsSource
 import io.github.mrahmadt.handsetbridge.sync.SimInventory
 import io.github.mrahmadt.handsetbridge.sync.SyncEngine
@@ -58,6 +63,7 @@ class BridgeGraph(private val context: Context) {
     val settings = BridgeSettings(context.getSharedPreferences(BridgeSettings.PREFERENCES_NAME, Context.MODE_PRIVATE))
     val permissions = AndroidDevicePermissions(context)
     val status = StatusBoard()
+    val contactsStatus = ContactsStatusBoard()
     val store: BridgeStore by lazy { RoomBridgeStore.open(context) }
     val pairingWorkflow = PairingWorkflow(PairingClient(), credentialStore)
 
@@ -66,6 +72,7 @@ class BridgeGraph(private val context: Context) {
     private val outbox = MessageOutbox()
     private val sims: SimInventory = AndroidSimInventory(context, permissions)
     private val syncEngine by lazy { SyncEngine(store, outbox, ProviderSmsSource(context.contentResolver, permissions), clock) }
+    private val contactsSource = ProviderContactsSource(context.contentResolver, permissions)
 
     // A fresh process id marks every earlier attempt marker as "from a previous run".
     private val ledger = CommandLedger(outbox, UUID.randomUUID().toString())
@@ -79,6 +86,8 @@ class BridgeGraph(private val context: Context) {
     private var simHandle: AutoCloseable? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var smsObserver: ContentObserver? = null
+    private var contactsObserver: ContentObserver? = null
+    private var contactsDebouncer: Debouncer? = null
 
     @Volatile
     private var supervisor: ConnectionSupervisor? = null
@@ -111,7 +120,7 @@ class BridgeGraph(private val context: Context) {
         this.supervisor = supervisor
         engineJob = scope.launch {
             launch {
-                settings.values.map { it.allowRemoteSending }
+                settings.values.map { it.allowRemoteSending to it.shareContacts }
                     .distinctUntilChanged().drop(1)
                     .collect { supervisor.post(Tick.SETTINGS_CHANGED) }
             }
@@ -141,6 +150,7 @@ class BridgeGraph(private val context: Context) {
         stopEngine()
         store.wipe()
         settings.clear()
+        contactsStatus.reset()
         credentialStore.clear()
         status.set(ConnectionStatus(ConnectionPhase.STOPPED))
     }
@@ -173,6 +183,7 @@ class BridgeGraph(private val context: Context) {
             serverClock = serverClock,
             status = status,
             out = sink,
+            contacts = ContactsSync(contactsSource, settings, contactsStatus, clock),
         )
     }
 
@@ -184,6 +195,21 @@ class BridgeGraph(private val context: Context) {
         }
         context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
         smsObserver = observer
+
+        val debouncer = Debouncer(scope, CONTACTS_DEBOUNCE_MS) { supervisor.post(Tick.CONTACTS_CHANGED) }
+        val contacts = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (settings.shareContacts()) debouncer.trigger()
+            }
+        }
+        try {
+            context.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contacts)
+            contactsObserver = contacts
+            contactsDebouncer = debouncer
+        } catch (_: SecurityException) {
+            contactsObserver = null
+            contactsDebouncer = null
+        }
 
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -203,6 +229,10 @@ class BridgeGraph(private val context: Context) {
     private fun unregisterObservers() {
         smsObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         smsObserver = null
+        contactsObserver?.let { context.contentResolver.unregisterContentObserver(it) }
+        contactsObserver = null
+        contactsDebouncer?.cancel()
+        contactsDebouncer = null
         networkCallback?.let {
             try {
                 context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
@@ -220,5 +250,6 @@ class BridgeGraph(private val context: Context) {
 
     private companion object {
         const val SMS_DEBOUNCE_MS = 2_000L
+        const val CONTACTS_DEBOUNCE_MS = 30_000L
     }
 }

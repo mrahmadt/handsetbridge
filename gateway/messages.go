@@ -38,6 +38,10 @@ type MessageView struct {
 	Channel         string    `json:"channel"`
 	BodyAccess      string    `json:"body_access"`
 	Body            *string   `json:"body,omitempty"`
+	// ContactName and ContactID are filled in only for keys with the contacts
+	// grant, when the address matches exactly one synced contact.
+	ContactName string `json:"contact_name,omitempty"`
+	ContactID   string `json:"contact_id,omitempty"`
 }
 
 type resultPage[T any] struct {

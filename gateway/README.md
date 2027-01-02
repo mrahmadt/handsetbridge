@@ -14,6 +14,11 @@ incoming SMS and their own send-status changes. The gateway queues each event
 in the transaction that records the message or command transition. The `serve`
 process delivers events independently of the phone connection.
 
+MCP clients that support MCP Apps can display an optional, read-only
+conversation excerpt for message-search results. The owner enables this in
+the portal per app; it is off by default. Ordinary MCP tools and results remain
+available when the UI is disabled or unsupported by the client.
+
 The Dockerfile provides a pinned SQLCipher build, a race-enabled test target,
 and a non-root runtime image. The Compose example binds HTTPS to loopback by
 default; it is a local deployment starting point, not yet a release-published
@@ -63,6 +68,21 @@ Idempotent replays of an existing command are not counted.
 Tool errors begin with a stable code: `INVALID_ARGUMENT`, `NOT_FOUND`,
 `DEVICE_OFFLINE`, `SENDING_PAUSED`, `SIM_UNAVAILABLE`, `RATE_LIMITED`,
 `IDEMPOTENCY_CONFLICT`, `TOO_LATE`.
+
+## Building the MCP App UI
+
+From the repository root, generate the UI bundle and its bundled-dependency
+license notices with:
+
+```sh
+cd gateway/mcp_app
+npm ci
+npm run build
+```
+
+Commit the generated `dist/index.html` and
+`dist/THIRD_PARTY_NOTICES.md`: the Go server embeds the HTML, and the Docker
+image installs the notices under `/usr/share/licenses/handsetbridge-gateway/`.
 
 ## Verification
 
@@ -205,7 +225,7 @@ Keep the original database until recovery is verified.
   owner alone. `--origin` sets the initial phone-facing address for enrollment.
   Existing owners must explicitly reset for recovery. This invalidates the old
   password, authenticator and session. No password-only mode is available.
-- `create-api-key --client-name NAME [--grants metadata,bodies,send]
+- `create-api-key --client-name NAME [--grants metadata,bodies,send,contacts]
   [--expires-in 720h]` issues a high-entropy client key, stores only its hash,
   and prints the secret and its key ID once. CLI-created and upgraded keys apply
   their grants to all of the owner's phones and SIMs until narrowed in Apps.
@@ -243,14 +263,21 @@ Keep the original database until recovery is verified.
   recipients are never logged.
 - `backup` creates a new encrypted snapshot directory with a checksum manifest.
 - `restore` creates a new reconciled database without restoring sending authority.
-- `POST /api/v1/<operation>` provides the same seven operations without the MCP
+- `POST /api/v1/<operation>` provides the same nine operations without the MCP
   envelope or handshake. Both interfaces use the same grant checks, scope
   filters, hourly budgets, command ledger and dispatch path.
 - `POST /mcp` exposes `handsetbridge_list_devices`,
   `handsetbridge_list_conversations`, `handsetbridge_read_messages`, and
   `handsetbridge_search_messages`, plus `handsetbridge_send_sms`,
   `handsetbridge_get_send_status`, and
-  `handsetbridge_cancel_send`. Message
+  `handsetbridge_cancel_send`. With the `contacts` grant it also exposes
+  `handsetbridge_search_contacts` and `handsetbridge_get_contact`, adds
+  `contact_name`/`contact_id` to message and conversation results, and accepts
+  `contact` in `handsetbridge_send_sms` (exact name or `contact_id`; an unknown
+  or shared name, or a contact with several numbers and no `contact_number`,
+  fails instead of guessing). Contacts come from the phone's opt-in, read-only
+  `contacts.snapshot` sync and are deleted when the phone is revoked or stops
+  sharing. Message
   cursors are bound to the calling key, permissions and filters. Body access is
   grant-checked. `handsetbridge_list_devices` returns, per device, `online`
   (a live socket right now), `sending_enabled`, `app_version`, `sync_state`,

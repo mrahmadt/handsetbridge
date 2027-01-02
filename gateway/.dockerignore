@@ -8,6 +8,9 @@
 !portal/index.html
 !portal/portal.js
 !portal/style.css
+!mcp_app/
+!mcp_app/dist/
+!mcp_app/dist/*
 !cmd/
 !cmd/handsetbridge-gateway/
 !cmd/handsetbridge-gateway/*.go

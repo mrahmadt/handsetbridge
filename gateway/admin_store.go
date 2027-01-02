@@ -12,14 +12,15 @@ import (
 )
 
 type appPolicy struct {
-	KeyID      string         `json:"key_id"`
-	Name       string         `json:"name"`
-	Grants     []string       `json:"grants"`
-	Scope      []AccessTarget `json:"scope"`
-	AllPhones  bool           `json:"all_phones"`
-	MaxPerHour int            `json:"max_per_hour"`
-	ExpiresAt  string         `json:"expires_at"`
-	Revoked    bool           `json:"revoked"`
+	KeyID          string         `json:"key_id"`
+	Name           string         `json:"name"`
+	Grants         []string       `json:"grants"`
+	Scope          []AccessTarget `json:"scope"`
+	AllPhones      bool           `json:"all_phones"`
+	MaxPerHour     int            `json:"max_per_hour"`
+	ExpiresAt      string         `json:"expires_at"`
+	Revoked        bool           `json:"revoked"`
+	MCPAppsEnabled bool           `json:"mcp_apps_enabled"`
 }
 
 type adminEvent struct {
@@ -76,9 +77,11 @@ func (a *Admin) overview(ctx context.Context) (overview, error) {
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = a.v.conn.QueryContext(ctx, `SELECT key_id, client_id, grants_json, scope_json,
-		max_per_hour, coalesce(expires_at,''), revoked FROM vault.api_keys
-		WHERE user_id=? ORDER BY revoked,client_id COLLATE NOCASE,key_id`, ownerID)
+	rows, err = a.v.conn.QueryContext(ctx, `SELECT k.key_id, k.client_id, k.grants_json, k.scope_json,
+		k.max_per_hour, coalesce(k.expires_at,''), k.revoked, coalesce(p.mcp_apps_enabled,0)
+		FROM vault.api_keys k LEFT JOIN vault.client_policies p
+			ON p.user_id=k.user_id AND p.client_id=k.client_id
+		WHERE k.user_id=? ORDER BY k.revoked,k.client_id COLLATE NOCASE,k.key_id`, ownerID)
 	if err != nil {
 		return out, err
 	}
@@ -87,7 +90,8 @@ func (a *Admin) overview(ctx context.Context) (overview, error) {
 		var app appPolicy
 		var grants string
 		var scope sql.NullString
-		if err := rows.Scan(&app.KeyID, &app.Name, &grants, &scope, &app.MaxPerHour, &app.ExpiresAt, &app.Revoked); err != nil {
+		if err := rows.Scan(&app.KeyID, &app.Name, &grants, &scope, &app.MaxPerHour, &app.ExpiresAt,
+			&app.Revoked, &app.MCPAppsEnabled); err != nil {
 			return out, err
 		}
 		if err := json.Unmarshal([]byte(grants), &app.Grants); err != nil {
@@ -156,7 +160,7 @@ func (a *Admin) saveApp(ctx context.Context, app appPolicy) (string, error) {
 	}
 	grants := map[string]bool{}
 	for _, g := range app.Grants {
-		if grants[g] || (g != "metadata" && g != "bodies" && g != "send") {
+		if grants[g] || (g != "metadata" && g != "bodies" && g != "send" && g != "contacts") {
 			return "", adminProblem("Invalid permissions.")
 		}
 		grants[g] = true
@@ -224,6 +228,44 @@ func (a *Admin) saveApp(ctx context.Context, app appPolicy) (string, error) {
 		WHERE user_id=? AND key_id=? AND client_id=? AND revoked=0 AND
 		(expires_at IS NULL OR julianday(expires_at)>julianday('now'))`,
 		string(raw), scope, app.MaxPerHour, expiry, ownerID, app.KeyID, app.Name)
+}
+
+func (a *Admin) setMCPApps(ctx context.Context, keyID string, enabled bool) error {
+	if !validAPIKeyID(keyID) {
+		return adminProblem("Invalid key ID.")
+	}
+	a.v.mu.Lock()
+	defer a.v.mu.Unlock()
+	tx, err := a.v.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var clientID string
+	err = tx.QueryRowContext(ctx, `SELECT client_id FROM vault.api_keys
+		WHERE user_id=? AND key_id=? AND revoked=0
+		AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))`, ownerID, keyID).Scan(&clientID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return adminProblem("This app key is no longer active. Refresh and try again.")
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO vault.client_policies(user_id,client_id,mcp_apps_enabled)
+		VALUES(?,?,?) ON CONFLICT(user_id,client_id) DO UPDATE SET mcp_apps_enabled=excluded.mcp_apps_enabled`,
+		ownerID, clientID, enabled); err != nil {
+		return err
+	}
+	action := "MCP Apps disabled"
+	if enabled {
+		action = "MCP Apps enabled"
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO vault.admin_events(user_id,action,target) VALUES(?,?,?)`,
+		ownerID, action, clientID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (a *Admin) rotate(ctx context.Context, id string) (string, error) {

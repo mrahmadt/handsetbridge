@@ -22,6 +22,7 @@ import io.github.mrahmadt.handsetbridge.net.ConnectionStatus
 import io.github.mrahmadt.handsetbridge.net.LocalNetwork
 import io.github.mrahmadt.handsetbridge.net.Tick
 import io.github.mrahmadt.handsetbridge.protocol.SimInfo
+import io.github.mrahmadt.handsetbridge.sync.ContactsStatus
 import io.github.mrahmadt.handsetbridge.sync.MetaKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,12 +58,14 @@ data class Grants(
     val notifications: Boolean = true,
     val batteryExempt: Boolean = false,
     val localNetwork: Boolean = true,
+    val readContacts: Boolean = false,
 )
 
 data class DashboardState(
     val connection: ConnectionStatus = ConnectionStatus(),
     val settings: BridgeSettingsValues = BridgeSettingsValues(),
     val grants: Grants = Grants(),
+    val contacts: ContactsStatus = ContactsStatus(),
     val sims: List<SimInfo> = emptyList(),
     val backfillDone: Boolean = false,
     val backfillTotal: Int = 0,
@@ -97,10 +100,11 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             graph.settings.values,
             graph.store.changes.onStart { emit(Unit) },
             refresh,
-        ) { connection, settings, _, _ -> connection to settings }
+            graph.contactsStatus.status,
+        ) { connection, settings, _, _, contacts -> Triple(connection, settings, contacts) }
             .conflate()
-            .transform { (connection, settings) ->
-                emit(loadDashboard(connection, settings))
+            .transform { (connection, settings, contacts) ->
+                emit(loadDashboard(connection, settings, contacts))
                 delay(DASHBOARD_THROTTLE_MS)
             }
             .flowOn(Dispatchers.IO)
@@ -205,6 +209,19 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         graph.settings.setAllowRemoteSending(value)
     }
 
+    fun setShareContacts(value: Boolean) {
+        graph.settings.setShareContacts(value)
+    }
+
+    /** The system dialog asked for READ_CONTACTS after the user switched sharing on. */
+    fun onShareContactsPermission(granted: Boolean) {
+        if (granted) {
+            setShareContacts(true)
+        } else {
+            eventChannel.trySend("Contacts are not shared: allow the Contacts permission to turn this on.")
+        }
+    }
+
     fun setHourlyLimit(value: Int) {
         graph.settings.setHourlyLimit(value)
     }
@@ -235,13 +252,18 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
         when (permission) {
             Manifest.permission.READ_SMS -> graph.signal(Tick.KICK)
             Manifest.permission.READ_PHONE_STATE -> graph.signal(Tick.SIMS_CHANGED)
+            Manifest.permission.READ_CONTACTS -> graph.signal(Tick.KICK)
         }
         refreshState()
     }
 
     fun wasRequested(permission: String): Boolean = graph.settings.wasRequested(permission)
 
-    private suspend fun loadDashboard(connection: ConnectionStatus, settings: BridgeSettingsValues): DashboardState {
+    private suspend fun loadDashboard(
+        connection: ConnectionStatus,
+        settings: BridgeSettingsValues,
+        contacts: ContactsStatus,
+    ): DashboardState {
         val permissions = graph.permissions
         val grants = Grants(
             readSms = permissions.canReadSms(),
@@ -250,6 +272,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             notifications = permissions.canPostNotifications(),
             batteryExempt = permissions.ignoresBatteryOptimizations(),
             localNetwork = localNetworkAllowed(),
+            readContacts = permissions.canReadContacts(),
         )
         val progress = graph.sync.progress()
         val (pendingRows, lastSync, recent) = graph.store.read {
@@ -259,6 +282,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application) 
             connection = connection,
             settings = settings,
             grants = grants,
+            contacts = contacts,
             sims = graph.simInventory.current(),
             backfillDone = progress.done,
             backfillTotal = progress.total,

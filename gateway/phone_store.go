@@ -250,6 +250,9 @@ func (v *Vault) RevokeDevice(ctx context.Context, userID, deviceID string) error
 		WHERE user_id=? AND device_id=?`, userID, deviceID); err != nil {
 		return err
 	}
+	if err := deleteContactsTx(ctx, tx, userID, deviceID); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT command_id, state FROM vault.send_commands
 		WHERE user_id=? AND device_id=? AND state IN ('queued', 'dispatched')`, userID, deviceID)
 	if err != nil {

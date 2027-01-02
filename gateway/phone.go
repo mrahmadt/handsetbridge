@@ -64,14 +64,15 @@ type helloLimits struct {
 }
 
 type helloAckFrame struct {
-	Version     int           `json:"v"`
-	Type        string        `json:"type"`
-	StreamID    string        `json:"stream_id"`
-	Ack         int64         `json:"ack"`
-	ServerTime  time.Time     `json:"server_time"`
-	WindowStart time.Time     `json:"window_start"`
-	SIMs        []helloAckSIM `json:"sims"`
-	Limits      helloLimits   `json:"limits"`
+	Version     int              `json:"v"`
+	Type        string           `json:"type"`
+	StreamID    string           `json:"stream_id"`
+	Ack         int64            `json:"ack"`
+	ServerTime  time.Time        `json:"server_time"`
+	WindowStart time.Time        `json:"window_start"`
+	SIMs        []helloAckSIM    `json:"sims"`
+	Limits      helloLimits      `json:"limits"`
+	Features    helloAckFeatures `json:"features"`
 }
 
 type ackFrame struct {
@@ -168,6 +169,13 @@ func parsePhoneFrame(data []byte) (any, error) {
 		err = decodeStrictBytes(data, &frame)
 		if err == nil && frame.ScannedThrough.IsZero() {
 			err = errInvalidFrame
+		}
+		return frame, frameError(err)
+	case "contacts.snapshot":
+		var frame contactsSnapshotFrame
+		err = decodeStrictBytes(data, &frame)
+		if err == nil {
+			err = frame.validate()
 		}
 		return frame, frameError(err)
 	case "command.received":

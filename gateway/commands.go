@@ -55,6 +55,17 @@ type SendCommand struct {
 	SubmittedAt           *time.Time              `json:"submitted_at,omitempty"`
 	DeliveredAt           *time.Time              `json:"delivered_at,omitempty"`
 	History               []SendCommandTransition `json:"history"`
+	// Contact names whom the request reached. It is set only on the response
+	// that created the command and only for keys with the contacts grant.
+	Contact *SendContact `json:"contact,omitempty"`
+}
+
+// SendContact is the contact and number a send was addressed to.
+type SendContact struct {
+	ContactID   string `json:"contact_id"`
+	DisplayName string `json:"display_name"`
+	Number      string `json:"number"`
+	Label       string `json:"label,omitempty"`
 }
 
 // SendRequest is a validated-on-entry request to create a send command.

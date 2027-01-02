@@ -183,6 +183,15 @@ func (a *Admin) control(w http.ResponseWriter, r *http.Request, action string) (
 		}
 		token, err := a.saveApp(ctx, app)
 		return map[string]string{"token": token}, err
+	case "set-mcp-apps":
+		var input struct {
+			ID      string `json:"id"`
+			Enabled *bool  `json:"enabled"`
+		}
+		if decodeStrictJSON(r, &input) != nil || !validAPIKeyID(input.ID) || input.Enabled == nil {
+			return nil, invalidForm
+		}
+		return nil, a.setMCPApps(ctx, input.ID, *input.Enabled)
 	case "save-webhook":
 		var in webhookConfig
 		if decodeStrictJSON(r, &in) != nil {

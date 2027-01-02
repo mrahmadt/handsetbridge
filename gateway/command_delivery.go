@@ -249,8 +249,9 @@ func activeDeviceTx(ctx context.Context, tx *sql.Tx, phone DevicePrincipal) erro
 // Only legacy commands with a NULL key_id may use another key of the client.
 func activeSendGrantTx(ctx context.Context, tx *sql.Tx, phone DevicePrincipal, clientID string,
 	keyID sql.NullString, simID string, now time.Time) error {
-	rows, err := tx.QueryContext(ctx, `SELECT `+apiKeyColumns+` FROM vault.api_keys
-		WHERE user_id=? AND client_id=? AND revoked=0 AND (? IS NULL OR key_id=?)`,
+	rows, err := tx.QueryContext(ctx, `SELECT `+apiKeyColumns+` FROM vault.api_keys k
+		LEFT JOIN vault.client_policies p ON p.user_id=k.user_id AND p.client_id=k.client_id
+		WHERE k.user_id=? AND k.client_id=? AND k.revoked=0 AND (? IS NULL OR k.key_id=?)`,
 		phone.UserID, clientID, keyID, keyID)
 	if err != nil {
 		return err

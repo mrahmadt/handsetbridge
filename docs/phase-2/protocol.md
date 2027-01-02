@@ -7,7 +7,8 @@ implementation needs a change, change this file in the same edit and say so.
 Transport and invariants come from `docs/phase-1/architecture.md`; this file
 pins the exact wire format. Where they disagree, this file wins for v1.
 
-**Scope:** v1 carries SMS only.
+**Scope:** v1 carries SMS only, plus an optional, read-only
+[contact snapshot](#contactssnapshot) the user explicitly enables on the phone.
 
 ## Transport
 
@@ -99,6 +100,56 @@ acknowledged. The gateway sets the device `sync_state` to `ready` and
 `last_sync_at` to now. While `hello.backfill_pending` is true the gateway keeps
 `sync_state` = `backfilling`. (`paired` before the first hello.)
 
+### `contacts.snapshot`
+
+Optional. The phone sends it only while the user has turned on **Share contacts**
+on the phone, Android's `READ_CONTACTS` permission is granted, and the gateway
+advertised `features.contacts` in `hello_ack`. A snapshot replaces **all** of the
+phone's contacts on the gateway, so the protocol has no per-contact upserts or
+deletes. It is not part of the `seq`/`ack` stream and has no outbox: if the
+connection drops before the gateway commits the final chunk, the gateway discards
+the partial snapshot and the phone sends a new one on the next connection.
+
+```json
+{"v":1,"type":"contacts.snapshot","snapshot_id":"<uuid>","chunk":0,"final":true,
+ "digest":"<64 lowercase hex>",
+ "contacts":[{"contact_key":"c123","display_name":"John Smith","given_name":"John",
+   "family_name":"Smith","nickname":"","organization":"Acme","job_title":"",
+   "numbers":[{"number":"+966561234567","label":"mobile"}],
+   "emails":[{"address":"john@example.com","label":"work"}]}]}
+```
+
+- A snapshot is one or more frames with the same `snapshot_id` and contiguous
+  `chunk` values from 0. The last frame has `final: true`; all others `false`.
+  `digest` is required on the final frame and omitted on the others. It is an
+  opaque string of at most 64 characters: the phone computes it over its
+  canonical contact set, the gateway stores it unchanged and returns it in
+  `hello_ack` and `contacts.ack`. The phone compares it with its own current
+  digest to decide whether to send a snapshot.
+- The gateway buffers chunks in memory and replaces the phone's contacts in one
+  transaction when the final chunk arrives, then sends `contacts.ack`.
+- An empty `contacts` array in a final chunk 0 **clears** all of the phone's
+  contacts on the gateway (the user turned sharing off). Its `digest` is empty.
+- Each contact needs a unique `contact_key` (1–64 characters from
+  `[A-Za-z0-9:._-]`; the phone uses `c<ContactsContract _ID>`), a non-blank
+  `display_name` and at least one number or email. Omit contacts with none.
+  `numbers[].number` is the number as stored in the phone's contact.
+  `label` is the lowercase phone or email type (`mobile`, `home`, `work`,
+  `other`, or the user's custom label, at most 64 characters). Apple's internal
+  label markers from iCloud or vCard imports are unwrapped: `_$!<Mobile>!$_`
+  becomes `mobile` and `_$!<OtherFAX>!$_` becomes `other fax`.
+- Limits (violations are an invalid frame, close 1008): at most 20 000 contacts
+  per snapshot, 20 numbers and 20 emails per contact; `display_name` and
+  `organization` ≤ 256 characters, `given_name`, `family_name`, `nickname` and
+  `job_title` ≤ 128, `number` ≤ 64, `address` ≤ 320. The phone truncates
+  instead of failing, and keeps each frame at or under 128 KiB (the frame
+  limit is 256 KiB). Unknown fields are rejected like everywhere else.
+- The phone sends a new snapshot after `hello_ack` when sharing is enabled and
+  its digest differs from `features.contacts.digest`, when Android reports a
+  contacts change (debounced, with at most one snapshot in flight), and a
+  clearing snapshot when sharing is disabled and the gateway still holds a digest.
+- Contact notes, photos, addresses, birthdays and account names are never sent.
+
 ### `command.received`
 
 ```json
@@ -142,8 +193,15 @@ records it and will not redeliver that command.
 {"v":1,"type":"hello_ack","stream_id":"<uuid>","ack":41,"server_time":"2026-12-23T04:00:01Z",
  "window_start":"2026-09-24T04:00:00Z",
  "sims":[{"key":"<same key>","sim_id":"sim_<hex>","epoch":1,"slot":0}],
- "limits":{"max_sends_per_hour":60}}
+ "limits":{"max_sends_per_hour":60},
+ "features":{"contacts":{"digest":"<64 hex, or empty>"}}}
 ```
+
+- `features.contacts` is present only on gateways that accept
+  [`contacts.snapshot`](#contactssnapshot); a phone must **never** send contact
+  frames to a gateway whose `hello_ack` lacks it (an older gateway would close
+  the socket with 1008). `digest` is the opaque digest the gateway currently
+  holds for this phone's contacts (empty when it holds none).
 
 - `ack` = last committed `seq`; the phone resumes at `ack + 1` and drops outbox
   rows ≤ `ack`.
@@ -213,6 +271,16 @@ Confirms a `command.report` was committed (also for an identical replay).
 `state` is the gateway's current command state. The phone then stops retrying
 that report.
 
+### `contacts.ack`
+
+```json
+{"v":1,"type":"contacts.ack","snapshot_id":"<uuid>","digest":"<64 hex, or empty>","count":123}
+```
+
+Confirms that the final chunk of `snapshot_id` was committed: the gateway now
+holds exactly `count` contacts for the phone, with the given `digest`. It is sent
+once per snapshot and is never a reason to resend.
+
 ### `error`
 
 ```json
@@ -269,5 +337,6 @@ state transitions. No phone frames or permissions are added. An `ack` or
 ## Out of scope for v1 (documented, not silently dropped)
 
 MMS/RCS, OAuth, multi-user admin UI, message edit/delete mirroring,
-read-state updates after first upload, FCM, ICCID/IMSI, and messaging apps
-such as WhatsApp.
+read-state updates after first upload, FCM, ICCID/IMSI, messaging apps
+such as WhatsApp, and editing or creating contacts (contact sync is one-way,
+phone to gateway).

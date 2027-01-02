@@ -7,6 +7,19 @@ and the gateway image share one version number.
 
 ## [Unreleased]
 
+### Added
+
+- Optional MCP Apps conversation excerpt for `handsetbridge_search_messages`,
+  enabled per app by the owner in the portal (schema v11).
+- Read-only contact sync (schema v12). With **Share contacts** on in the Android
+  app and the new per-app `contacts` grant, AI clients can search contacts
+  (`handsetbridge_search_contacts`, `handsetbridge_get_contact`), see
+  `contact_name` on message and conversation results, and send by contact name
+  (`contact`, `contact_number` in `handsetbridge_send_sms`). Name resolution is
+  strict: unknown or shared names and ambiguous numbers fail with
+  `CONTACT_NOT_FOUND`, `AMBIGUOUS_CONTACT` or `AMBIGUOUS_NUMBER`. Contact editing
+  is not included.
+
 ## [1.0.0-rc.2] - 2027-01-01
 
 ### Changed

@@ -4,6 +4,7 @@ import io.github.mrahmadt.handsetbridge.testing.Wire
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,40 @@ class FrameCodecTest {
         assertEquals(serverTime - 1000, frame.windowStartMs)
         assertEquals(60, frame.maxSendsPerHour)
         assertEquals(listOf(AckSim("key-a", "sim_a", 1, 0)), frame.sims)
+    }
+
+    @Test
+    fun helloAckAdvertisesContactsOnlyThroughFeaturesContacts() {
+        fun digestOf(contactsDigest: String?) =
+            (FrameCodec.parse(Wire.helloAck(serverTimeMs = serverTime, contactsDigest = contactsDigest)) as Inbound.HelloAck).contactsDigest
+
+        assertEquals("abc123", digestOf("abc123"))
+        assertEquals("supported, nothing shared yet", "", digestOf(""))
+        assertNull("no features object: unsupported", digestOf(null))
+    }
+
+    @Test
+    fun helloAckWithOtherFeaturesOrAMalformedContactsFeatureIsUnsupported() {
+        fun digestOf(features: String) = (FrameCodec.parse(
+            """{"v":1,"type":"hello_ack","stream_id":"s","ack":0,"server_time":"2026-12-23T04:00:00Z","features":$features}""",
+        ) as Inbound.HelloAck).contactsDigest
+
+        assertNull(digestOf("""{"future":{}}"""))
+        assertNull(digestOf("{}"))
+        assertNull(digestOf("""{"contacts":true}"""))
+        assertEquals("a feature without a digest yet", "", digestOf("""{"contacts":{}}"""))
+        assertEquals("", digestOf("""{"contacts":{"digest":null}}"""))
+    }
+
+    @Test
+    fun parsesContactsAck() {
+        assertEquals(Inbound.ContactsAck("snap-1", "d".repeat(64), 12), FrameCodec.parse(Wire.contactsAck("snap-1", "d".repeat(64), 12)))
+        assertEquals(
+            "a clearing ack has an empty digest",
+            Inbound.ContactsAck("snap-2", "", 0),
+            FrameCodec.parse("""{"v":1,"type":"contacts.ack","snapshot_id":"snap-2","digest":"","count":0}"""),
+        )
+        assertThrows(ProtocolException::class.java) { FrameCodec.parse("""{"v":1,"type":"contacts.ack","digest":"x","count":1}""") }
     }
 
     @Test

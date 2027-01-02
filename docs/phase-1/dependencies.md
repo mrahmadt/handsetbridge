@@ -84,8 +84,11 @@ Before release: resolve and lock the complete graphs, generate an SBOM from the
 actual APK and both container architectures, inventory native SQLCipher/SQLite,
 MCP SDK, OAuth framework, base images and UI dependencies, include all notices
 and required source/license materials, and independently compare clean unsigned
-builds. The storage and MCP experiments do not add dependencies to the receipt
-sink. The sink image contains the Go binary and no build tools. Complete binary
-notices/SBOM are still needed before redistribution. Room and an OAuth authorization-server framework are not installed product
-dependencies yet. Compose Material 3 and Activity Compose are runtime
-dependencies of the separate production Android app.
+builds. The separate Phase 2 gateway now bundles the MCP Apps UI; its npm
+package notices ship in the gateway image and are listed in the root
+`THIRD_PARTY_NOTICES.md`. The storage and MCP experiments do not add
+dependencies to the receipt sink. The sink image contains the Go binary and no
+build tools. A complete binary SBOM remains necessary before redistribution.
+Room and an OAuth authorization-server framework are not
+installed product dependencies yet. Compose Material 3 and Activity Compose
+are runtime dependencies of the separate production Android app.

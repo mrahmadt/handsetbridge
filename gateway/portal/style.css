@@ -69,7 +69,7 @@ strong { font-weight: 640 }
 .list { overflow: hidden }
 .grid { display: grid; align-items: center; gap: 16px; padding: 18px 24px; grid-template-columns: 1.35fr 1fr 1.1fr .85fr .8fr }
 .grid > * { min-width: 0 }
-.grid.apps { grid-template-columns: 1.22fr .72fr 1.1fr 1fr .84fr }
+.grid.apps { grid-template-columns: 1.22fr .72fr 1.1fr 1fr .9fr .74fr }
 .grid.audit { grid-template-columns: 1fr 1.2fr 1.35fr }
 .grid + .grid, .list > details, .list > details + details, .route + .route { border-top: 1px solid var(--line) }
 .labels { background: #eaf0f6; color: #38516c; font-size: .84rem; font-weight: 600; padding-block: 12px }

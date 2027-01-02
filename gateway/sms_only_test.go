@@ -13,8 +13,8 @@ func TestGatewayRejectsNonSMSInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 7 {
-		t.Fatalf("expected seven SMS operations, got %d", len(tools.Tools))
+	if len(tools.Tools) != 9 {
+		t.Fatalf("expected seven SMS operations and two contact operations, got %d", len(tools.Tools))
 	}
 	client.reject("send_whatsapp", map[string]any{}, 404, "NOT_FOUND")
 	client.reject("search_messages", map[string]any{"query": "test", "channel": "whatsapp"}, 400, "INVALID_ARGUMENT")

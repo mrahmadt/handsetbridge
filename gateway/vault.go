@@ -34,7 +34,7 @@ type Message struct {
 	Source          string    `json:"source"`
 }
 
-const vaultSchemaVersion = 10
+const vaultSchemaVersion = 12
 
 type Vault struct {
 	db        *sql.DB
@@ -424,6 +424,18 @@ func migrateVaultTo(ctx context.Context, conn *sql.Conn, target int) error {
 		}
 		version = 10
 	}
+	if version == 10 && version < target {
+		if err := applyMigration(ctx, conn, schemaV11Statements(), 11); err != nil {
+			return err
+		}
+		version = 11
+	}
+	if version == 11 && version < target {
+		if err := applyMigration(ctx, conn, schemaV12Statements(), 12); err != nil {
+			return err
+		}
+		version = 12
+	}
 	if version != target {
 		return fmt.Errorf("unsupported database schema version %d", version)
 	}
@@ -531,7 +543,7 @@ func (v *Vault) StoreAPIKey(ctx context.Context, record APIKeyRecord) error {
 		return errors.New("invalid API key ID")
 	}
 	for _, grant := range record.Grants {
-		if grant != "metadata" && grant != "bodies" && grant != "send" {
+		if grant != "metadata" && grant != "bodies" && grant != "send" && grant != "contacts" {
 			return fmt.Errorf("unknown API key grant %q", grant)
 		}
 	}
@@ -841,10 +853,13 @@ type keyQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-const apiKeyColumns = `key_id, user_id, client_id, secret_hash, grants_json, expires_at, revoked, scope_json, max_per_hour`
+const apiKeyColumns = `k.key_id, k.user_id, k.client_id, k.secret_hash, k.grants_json, k.expires_at,
+	k.revoked, k.scope_json, k.max_per_hour, coalesce(p.mcp_apps_enabled, 0)`
 
 func lookupAPIKey(ctx context.Context, q keyQueryer, keyID string) (APIKeyRecord, error) {
-	return scanAPIKey(q.QueryRowContext(ctx, `SELECT `+apiKeyColumns+` FROM vault.api_keys WHERE key_id=?`, keyID))
+	return scanAPIKey(q.QueryRowContext(ctx, `SELECT `+apiKeyColumns+` FROM vault.api_keys k
+		LEFT JOIN vault.client_policies p ON p.user_id=k.user_id AND p.client_id=k.client_id
+		WHERE k.key_id=?`, keyID))
 }
 
 func scanAPIKey(row interface{ Scan(...any) error }) (APIKeyRecord, error) {
@@ -852,10 +867,12 @@ func scanAPIKey(row interface{ Scan(...any) error }) (APIKeyRecord, error) {
 	var hash []byte
 	var grantsJSON string
 	var expires, scope sql.NullString
+	var mcpAppsEnabled bool
 	if err := row.Scan(&record.KeyID, &record.UserID, &record.ClientID, &hash, &grantsJSON, &expires,
-		&record.Revoked, &scope, &record.MaxPerHour); err != nil {
+		&record.Revoked, &scope, &record.MaxPerHour, &mcpAppsEnabled); err != nil {
 		return APIKeyRecord{}, err
 	}
+	record.MCPAppsEnabled = mcpAppsEnabled
 	if len(hash) != len(record.SecretHash) {
 		return APIKeyRecord{}, errors.New("stored API key hash has invalid length")
 	}

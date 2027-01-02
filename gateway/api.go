@@ -59,6 +59,9 @@ func registerOperation[In, Out any](
 		}
 		return nil, out, err
 	})
+	if api == nil {
+		return
+	}
 	api[apiPrefix+strings.TrimPrefix(tool.Name, "handsetbridge_")] = func(ctx context.Context, body []byte) (any, error) {
 		// Validate the object before Go zero values hide omitted fields or nulls.
 		var object map[string]any
@@ -163,6 +166,12 @@ func operationError(err error) (int, string) {
 		return http.StatusConflict, "CONVERSATIONS_CHANGED"
 	case errors.Is(err, errRateLimited):
 		return http.StatusTooManyRequests, "RATE_LIMITED"
+	case errors.Is(err, errContactNotFound):
+		return http.StatusNotFound, errContactNotFound.Error()
+	case errors.Is(err, errAmbiguousContact):
+		return http.StatusConflict, errAmbiguousContact.Error()
+	case errors.Is(err, errAmbiguousNumber):
+		return http.StatusConflict, errAmbiguousNumber.Error()
 	}
 	for _, conflict := range []error{errDeviceOffline, errSendingPaused, errSIMUnavailable, errIdempotencyConflict, errTooLate} {
 		if errors.Is(err, conflict) {
