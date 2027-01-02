@@ -17,9 +17,9 @@ to your services. Texts go out from your own number at your normal plan rates.
 
 > **Status: [1.0.0-rc.4](https://github.com/mrahmadt/handsetbridge/releases/tag/v1.0.0-rc.4)
 > is an SMS-only pre-release.** Debug builds have run on one physical phone
-> and Android 12–17 emulators. The signed APK installs on Android 16 and 17
-> emulators, but pairing and sending with it through a publicly trusted HTTPS
-> gateway hasn't been tested yet. The [release checklist](docs/phase-2/release-checklist.md)
+> and Android 12–17 emulators. The signed APK has paired, synced and sent
+> through a publicly trusted HTTPS gateway on that phone (Android 12), and
+> installs on Android 16 and 17 emulators. The [release checklist](docs/phase-2/release-checklist.md)
 > lists what is verified and what remains before 1.0.0. Please
 > [tell us how it works on your phone](https://github.com/mrahmadt/handsetbridge/issues/new?template=device_report.yml).
 
@@ -163,7 +163,12 @@ emulators. Both scanned a test QR code and filled in the pairing details.
 In separate checks, both rejected an untrusted gateway without registering.
 The **signed 1.0.0-rc.2 APK** updated an rc.1 installation in place on an
 Android 17 emulator and rejected an untrusted gateway on Android 16 and 17.
-Pairing and sending over publicly trusted HTTPS still need testing with a signed APK.
+The **signed 1.0.0-rc.4 APK** did the same, updating rc.2. On a Surface Duo
+(Android 12, real SIM), the downloaded file paired with a publicly trusted
+HTTPS gateway through a pairing link. It synced history, live texts and
+contacts, sent an SMS with a delivery report, and reconnected after a gateway
+restart. It was installed with adb; a QR scan and installing through Files
+on a physical phone remain untested.
 
 The following results are from **debug builds**:
 

@@ -12,7 +12,8 @@ or [connect an app](#6-connect-an-app). For custom deployments, see the
 and [wire protocol](protocol.md).
 
 > **1.0.0-rc.4 is an SMS-only release candidate.** Debug builds were tested
-> on one physical phone (Android 12) and Android 12–17 emulators. Read
+> on one physical phone (Android 12) and Android 12–17 emulators. The signed
+> APK was tested on that phone through a publicly trusted HTTPS gateway. Read
 > [`release-checklist.md`](release-checklist.md) for what is not yet verified
 > before you rely on it for anything important.
 
